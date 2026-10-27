@@ -1,0 +1,23 @@
+user_agent: "bedrockdevops@gmail.com"
+
+crawl:
+  concurrency: 25
+  min_delay_per_host: 1.5
+  timeout_seconds: 15.0
+  robots_timeout_seconds: 6.0
+  max_pages_per_site: 3
+  max_redirects: 5
+  max_body_bytes: 2000000
+  cache_ttl_days: 7
+  robots_ttl_hours: 24
+  playwright_enabled: true
+  slow_load_ms: 3000
+
+discovery:
+  google_enabled: false
+  google_daily_cap: 50
+  overpass_mirrors:
+    - "https://overpass-api.de/api/interpreter"
+    - "https://overpass.openstreetmap.fr/api/interpreter"
+    - "https://overpass.kumi.systems/api/interpreter"
+
