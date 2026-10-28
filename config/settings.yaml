@@ -21,3 +21,32 @@ discovery:
     - "https://overpass.openstreetmap.fr/api/interpreter"
     - "https://overpass.kumi.systems/api/interpreter"
 
+ai:
+  # Set provider_order: [] or run --offline to skip all API calls and use Chatbot Bridge
+  provider_order: [groq, openrouter, deepseek, gemini, ollama]
+  models:
+    groq: "llama-3.3-70b-versatile"
+    openrouter: "meta-llama/llama-3.3-70b-instruct:free"
+    deepseek: "deepseek-chat"
+    gemini: "gemini-2.0-flash"
+    ollama: "llama3.1:8b"
+  ollama_url: "http://localhost:11434"
+  concurrency: 4
+  min_seconds_between_calls: 0.5
+  max_tokens: 900
+
+outreach:
+  daily_send_cap: 25
+  banned_phrases:
+    - "we helped"
+    - "our clients"
+    - "guaranteed"
+    - "100%"
+    - "risk-free"
+    - "act now"
+    - "limited time"
+    - "testimonial"
+    - "award-winning"
+    - "trusted by"
+    - "double your"
+    - "triple your"
