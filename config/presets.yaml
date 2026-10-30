@@ -22,3 +22,27 @@ dental:
   google: [dentist]
   default_signals: ["appointment", "booking", "implants", "hygiene", "new patients"]
 
+aesthetic_clinic:
+  display: "Aesthetic & Medspa Clinics"
+  osm:
+    - shop: beauty
+    - healthcare: clinic
+  google: [beauty_salon, medical_clinic]
+  default_signals: ["consultation", "botox", "laser", "filler", "booking"]
+
+home_services:
+  display: "Plumbers, HVAC & Electricians"
+  osm:
+    - craft: plumber
+    - craft: hvac
+    - craft: electrician
+  google: [plumber, electrician, hvac_contractor]
+  default_signals: ["estimate", "quote", "emergency", "dispatch", "24/7"]
+
+real_estate:
+  display: "Real Estate & Property Management"
+  osm:
+    - office: estate_agent
+    - office: property_management
+  google: [real_estate_agency, property_management_company]
+  default_signals: ["tenant", "leasing", "portal", "maintenance", "listings"]
