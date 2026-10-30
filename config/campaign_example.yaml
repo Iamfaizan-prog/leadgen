@@ -1,0 +1,28 @@
+id: chicago_accounting_01
+niche: accounting
+region: "Chicago, Illinois, United States"
+radius_km: 20
+country: US
+
+offer: "Automated PDF/invoice extraction, bank reconciliation prep, and bookkeeping data workflows"
+target_signals:
+  - "QuickBooks"
+  - "Xero"
+  - "tax preparation"
+  - "bookkeeping"
+  - "client portal"
+  - "PDF"
+  - "hiring"
+
+google_query: ""
+osm_tags: []
+
+max_businesses: 150
+max_ai_calls: 100
+
+sender:
+  name: "Faizan"
+  business: "DevOps Solutions"
+  email: "you@yourdomain.com"
+  postal_address: ""
+  opt_out_line: "If you'd rather not hear from me, reply 'no thanks' and I won't email again."
