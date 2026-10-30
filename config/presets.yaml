@@ -1,0 +1,24 @@
+accounting:
+  display: "Accounting & Bookkeeping Firms"
+  osm:
+    - office: accountant
+    - office: tax_advisor
+    - shop: bookkeeper
+  google: [accounting]
+  default_signals: ["QuickBooks", "Xero", "tax", "bookkeeping", "payroll", "portal", "PDF"]
+
+legal:
+  display: "Law Firms"
+  osm:
+    - office: lawyer
+  google: [lawyer]
+  default_signals: ["intake", "consultation", "conveyancing", "litigation", "portal"]
+
+dental:
+  display: "Dental Practices"
+  osm:
+    - amenity: dentist
+    - healthcare: dentist
+  google: [dentist]
+  default_signals: ["appointment", "booking", "implants", "hygiene", "new patients"]
+
