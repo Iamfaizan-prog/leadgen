@@ -86,3 +86,55 @@ class Preset(BaseModel):
 class CrawlSettings(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
+    concurrency: int = 25
+    min_delay_per_host: float = 1.5
+    timeout_seconds: float = 15.0
+    robots_timeout_seconds: float = 6.0
+    max_pages_per_site: int = 3
+    max_redirects: int = 5
+    max_body_bytes: int = 2_000_000
+    cache_ttl_days: int = 7
+    robots_ttl_hours: int = 24
+    playwright_enabled: bool = False
+    gmaps_headless: bool = True
+    slow_load_ms: int = 3000
+
+
+class DiscoverySettings(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    google_enabled: bool = False
+    google_daily_cap: int = 50
+    overpass_mirrors: list[str] = Field(
+        default_factory=lambda: [
+            "https://overpass-api.de/api/interpreter",
+            "https://overpass.openstreetmap.fr/api/interpreter",
+            "https://overpass.kumi.systems/api/interpreter",
+        ]
+    )
+
+
+class AISettings(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    provider_order: list[str] = Field(
+        default_factory=lambda: ["groq", "openrouter", "deepseek", "gemini", "ollama"]
+    )
+    models: dict[str, str] = Field(
+        default_factory=lambda: {
+            "groq": "llama-3.3-70b-versatile",
+            "openrouter": "meta-llama/llama-3.3-70b-instruct:free",
+            "deepseek": "deepseek-chat",
+            "gemini": "gemini-2.0-flash",
+            "ollama": "llama3.1:8b",
+        }
+    )
+    ollama_url: str = "http://localhost:11434"
+    concurrency: int = 4
+    min_seconds_between_calls: float = 0.5
+    max_tokens: int = 900
+
+
+class OutreachSettings(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
