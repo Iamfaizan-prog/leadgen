@@ -184,3 +184,49 @@ class SiteSignals(BaseModel):
     has_pricing_page: bool = False
     pdf_count: int = 0
     mobile_friendly: bool = False
+    click_to_call: bool = False
+    ssl_valid: bool = True
+    load_ms: int = 0
+    page_kb: int = 0
+    slow_load: bool = False
+    rendered: bool = False
+    keyword_hits: list[str] = Field(default_factory=list)
+
+
+class EnrichmentItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    lead_id: int | None = None
+    fit_verdict: FitVerdict = FitVerdict.UNKNOWN
+    summary: str = ""
+    pain_angles: list[str] = Field(default_factory=list)
+    email_hook: str = ""
+    call_opener: str = ""
+    outreach_draft: str = ""
+
+    @field_validator("fit_verdict", mode="before")
+    @classmethod
+    def _fit(cls, value: Any) -> FitVerdict:
+        text = str(value or "").strip().lower()
+        mapping = {
+            "strong": FitVerdict.STRONG,
+            "high": FitVerdict.STRONG,
+            "good": FitVerdict.STRONG,
+            "yes": FitVerdict.STRONG,
+            "moderate": FitVerdict.MODERATE,
+            "medium": FitVerdict.MODERATE,
+            "med": FitVerdict.MODERATE,
+            "maybe": FitVerdict.MODERATE,
+            "weak": FitVerdict.WEAK,
+            "low": FitVerdict.WEAK,
+            "poor": FitVerdict.WEAK,
+            "no": FitVerdict.WEAK,
+        }
+        return mapping.get(text, FitVerdict.UNKNOWN)
+
+    @field_validator("pain_angles", mode="before")
+    @classmethod
+    def _angles(cls, value: Any) -> list[str]:
+        if isinstance(value, str):
+            value = [value]
+        return [str(v).strip() for v in (value or []) if str(v).strip()][:6]
