@@ -138,3 +138,49 @@ class AISettings(BaseModel):
 class OutreachSettings(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
+    daily_send_cap: int = 25
+    banned_phrases: list[str] = Field(default_factory=list)
+
+
+class Settings(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    user_agent: str = "leadgen-local/0.2 (SET-YOUR-CONTACT-EMAIL)"
+    crawl: CrawlSettings = Field(default_factory=CrawlSettings)
+    discovery: DiscoverySettings = Field(default_factory=DiscoverySettings)
+    ai: AISettings = Field(default_factory=AISettings)
+    outreach: OutreachSettings = Field(default_factory=OutreachSettings)
+
+
+class ContactItem(BaseModel):
+    kind: Literal["email", "phone", "form", "social"]
+    value: str
+    source_url: str = ""
+    own_domain: bool = False
+
+
+class LeadInput(BaseModel):
+    name: str
+    website: str = ""
+    domain: str = ""
+    phone_e164: str = ""
+    email: str = ""
+    address: str = ""
+    source: str = ""
+    source_id: str = ""
+
+
+class SiteSignals(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    pages_checked: list[str] = Field(default_factory=list)
+    cms: list[str] = Field(default_factory=list)
+    tools: list[str] = Field(default_factory=list)
+    has_contact_form: bool = False
+    has_booking: bool = False
+    has_chat: bool = False
+    has_client_portal: bool = False
+    has_careers_page: bool = False
+    has_pricing_page: bool = False
+    pdf_count: int = 0
+    mobile_friendly: bool = False
