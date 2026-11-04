@@ -74,3 +74,41 @@ def save_campaign(campaign: Campaign, path: Path | str | None = None) -> Path:
     return target
 
 
+def campaign_files(config_dir: Path | None = None) -> list[Path]:
+    folder = config_dir or CONFIG_DIR
+    if not folder.exists():
+        return []
+    files = sorted(folder.glob("campaign*.yaml"))
+    return sorted(files, key=lambda p: (p.name != "campaign_example.yaml", p.name))
+
+
+def api_key(name: str) -> str:
+    return os.getenv(name, "").strip()
+
+
+def user_agent_is_placeholder(user_agent: str) -> bool:
+    lowered = (user_agent or "").lower()
+    return any(marker.lower() in lowered for marker in PLACEHOLDER_UA_MARKERS)
+
+
+def effective_target_signals(campaign: Campaign, presets: dict[str, Preset]) -> list[str]:
+    if campaign.target_signals:
+        return campaign.target_signals
+    preset = presets.get(campaign.niche)
+    return list(preset.default_signals) if preset else []
+
+
+def setup_logging(level: int = logging.INFO) -> None:
+    ensure_dirs()
+    root = logging.getLogger("leadgen")
+    if getattr(root, "_configured", False):
+        return
+    root.setLevel(level)
+    fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    fh = logging.FileHandler(LOG_PATH, encoding="utf-8")
+    fh.setFormatter(fmt)
+    sh = logging.StreamHandler()
+    sh.setFormatter(fmt)
+    root.addHandler(fh)
+    root.addHandler(sh)
+    root._configured = True  # type: ignore[attr-defined]
