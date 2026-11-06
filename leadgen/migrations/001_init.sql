@@ -50,3 +50,49 @@ CREATE TABLE IF NOT EXISTS contacts (
     UNIQUE(lead_id, kind, value)
 );
 
+CREATE TABLE IF NOT EXISTS site_signals (
+    lead_id INTEGER PRIMARY KEY REFERENCES leads(id) ON DELETE CASCADE,
+    signals_json TEXT NOT NULL DEFAULT '{}',
+    distilled_text TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS enrichments (
+    lead_id INTEGER PRIMARY KEY REFERENCES leads(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    fit_verdict TEXT NOT NULL DEFAULT 'unknown',
+    summary TEXT NOT NULL DEFAULT '',
+    pain_angles_json TEXT NOT NULL DEFAULT '[]',
+    email_hook TEXT NOT NULL DEFAULT '',
+    call_opener TEXT NOT NULL DEFAULT '',
+    raw_json TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS drafts (
+    lead_id INTEGER PRIMARY KEY REFERENCES leads(id) ON DELETE CASCADE,
+    draft_text TEXT NOT NULL DEFAULT '',
+    final_text TEXT NOT NULL DEFAULT '',
+    approved_hash TEXT NOT NULL DEFAULT '',
+    approved_at TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'drafted',
+    edited INTEGER NOT NULL DEFAULT 0,
+    exported_at TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS api_quota (
+    quota_key TEXT PRIMARY KEY,
+    count INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_leads_rank ON leads(campaign_id, stage, total_score DESC, id);
+CREATE INDEX IF NOT EXISTS idx_leads_domain ON leads(campaign_id, domain);
+CREATE INDEX IF NOT EXISTS idx_leads_phone ON leads(campaign_id, phone_e164);
+CREATE INDEX IF NOT EXISTS idx_leads_crawl ON leads(campaign_id, crawl_status);
+CREATE INDEX IF NOT EXISTS idx_leads_ai ON leads(campaign_id, ai_status);
+CREATE INDEX IF NOT EXISTS idx_contacts_lead ON contacts(lead_id, kind);
+CREATE INDEX IF NOT EXISTS idx_runs_campaign ON pipeline_runs(campaign_id, id DESC);
