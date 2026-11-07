@@ -229,3 +229,86 @@ def quota_bump(conn: sqlite3.Connection, key: str, amount: int = 1) -> int:
     return quota_get(conn, key)
 
 
+# ------------------------------------------------------------------ leads & contacts
+def get_lead(conn: sqlite3.Connection, lead_id: int) -> dict[str, Any] | None:
+    row = conn.execute("SELECT * FROM leads WHERE id=?", (lead_id,)).fetchone()
+    if not row:
+        return None
+    data = dict(row)
+    data["score_breakdown"] = _loads(data.pop("score_breakdown_json", "{}"), {})
+    data["tags"] = _loads(data.pop("tags_json", "[]"), [])
+    data["flagged"] = bool(data.get("flagged"))
+    return data
+
+
+def delete_campaign(conn: sqlite3.Connection, campaign_id: str) -> None:
+    conn.execute("DELETE FROM campaigns WHERE id=?", (campaign_id,))
+    conn.commit()
+
+
+def toggle_flag(conn: sqlite3.Connection, lead_id: int) -> bool:
+    row = conn.execute("SELECT flagged FROM leads WHERE id=?", (lead_id,)).fetchone()
+    if not row:
+        return False
+    new_val = 0 if row["flagged"] else 1
+    conn.execute("UPDATE leads SET flagged=?, updated_at=? WHERE id=?", (new_val, now_iso(), lead_id))
+    conn.commit()
+    return bool(new_val)
+
+
+def save_lead_notes(conn: sqlite3.Connection, lead_id: int, notes: str, tags: list[str]) -> None:
+    clean_tags = [t.strip() for t in tags if t.strip()]
+    conn.execute(
+        "UPDATE leads SET notes=?, tags_json=?, updated_at=? WHERE id=?",
+        (notes.strip(), _dumps(clean_tags), now_iso(), lead_id),
+    )
+    conn.commit()
+
+
+def bulk_update_stage(conn: sqlite3.Connection, lead_ids: Iterable[int], stage: str) -> int:
+    ids = [int(i) for i in lead_ids]
+    if not ids:
+        return 0
+    placeholders = ",".join("?" for _ in ids)
+    cur = conn.execute(
+        f"UPDATE leads SET stage=?, updated_at=? WHERE id IN ({placeholders})",
+        [stage, now_iso(), *ids],
+    )
+    conn.commit()
+    return int(cur.rowcount)
+
+
+def bulk_set_flag(conn: sqlite3.Connection, lead_ids: Iterable[int], flagged: bool) -> int:
+    ids = [int(i) for i in lead_ids]
+    if not ids:
+        return 0
+    placeholders = ",".join("?" for _ in ids)
+    cur = conn.execute(
+        f"UPDATE leads SET flagged=?, updated_at=? WHERE id IN ({placeholders})",
+        [1 if flagged else 0, now_iso(), *ids],
+    )
+    conn.commit()
+    return int(cur.rowcount)
+
+
+def bulk_delete_leads(conn: sqlite3.Connection, lead_ids: Iterable[int]) -> int:
+    ids = [int(i) for i in lead_ids]
+    if not ids:
+        return 0
+    placeholders = ",".join("?" for _ in ids)
+    cur = conn.execute(f"DELETE FROM leads WHERE id IN ({placeholders})", ids)
+    conn.commit()
+    return int(cur.rowcount)
+
+
+def find_existing_lead(
+    conn: sqlite3.Connection,
+    campaign_id: str,
+    *,
+    domain: str = "",
+    phone_e164: str = "",
+    name: str = "",
+) -> dict[str, Any] | None:
+    if domain:
+        row = conn.execute(
+            "SELECT * FROM leads WHERE campaign_id=? AND domain=? LIMIT 1", (campaign_id, domain)
