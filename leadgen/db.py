@@ -151,3 +151,81 @@ def cache_clear(cache_conn: sqlite3.Connection, kind: str = "all") -> int:
     return total
 
 
+# ------------------------------------------------------------------ campaigns & runs
+def save_campaign(conn: sqlite3.Connection, campaign: Any) -> str:
+    data = campaign.model_dump(mode="json") if hasattr(campaign, "model_dump") else dict(campaign)
+    cid = data["id"]
+    stamp = now_iso()
+    conn.execute(
+        """INSERT INTO campaigns(id, config_json, created_at, updated_at) VALUES (?,?,?,?)
+           ON CONFLICT(id) DO UPDATE SET config_json=excluded.config_json, updated_at=excluded.updated_at""",
+        (cid, _dumps(data), stamp, stamp),
+    )
+    conn.commit()
+    return cid
+
+
+def get_campaign(conn: sqlite3.Connection, campaign_id: str) -> dict[str, Any] | None:
+    row = conn.execute("SELECT config_json FROM campaigns WHERE id=?", (campaign_id,)).fetchone()
+    return _loads(row["config_json"], None) if row else None
+
+
+def list_campaigns(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute("SELECT config_json FROM campaigns ORDER BY updated_at DESC").fetchall()
+    return [_loads(r["config_json"], {}) for r in rows]
+
+
+def start_run(conn: sqlite3.Connection, campaign_id: str, step: str) -> int:
+    cur = conn.execute(
+        "INSERT INTO pipeline_runs(campaign_id, step, status, started_at) VALUES (?,?,?,?)",
+        (campaign_id, step, "running", now_iso()),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def finish_run(
+    conn: sqlite3.Connection,
+    run_id: int,
+    *,
+    status: str = "completed",
+    stats: dict[str, Any] | None = None,
+    error: str = "",
+) -> None:
+    conn.execute(
+        "UPDATE pipeline_runs SET status=?, stats_json=?, error=?, finished_at=? WHERE id=?",
+        (status, _dumps(stats or {}), error, now_iso(), run_id),
+    )
+    conn.commit()
+
+
+def recent_runs(conn: sqlite3.Connection, campaign_id: str, limit: int = 12) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM pipeline_runs WHERE campaign_id=? ORDER BY id DESC LIMIT ?",
+        (campaign_id, limit),
+    ).fetchall()
+    out = []
+    for r in rows:
+        item = dict(r)
+        item["stats"] = _loads(item.pop("stats_json", "{}"), {})
+        out.append(item)
+    return out
+
+
+# ------------------------------------------------------------------ quota
+def quota_get(conn: sqlite3.Connection, key: str) -> int:
+    row = conn.execute("SELECT count FROM api_quota WHERE quota_key=?", (key,)).fetchone()
+    return int(row["count"]) if row else 0
+
+
+def quota_bump(conn: sqlite3.Connection, key: str, amount: int = 1) -> int:
+    stamp = now_iso()
+    conn.execute(
+        """INSERT INTO api_quota(quota_key, count, updated_at) VALUES (?,?,?)
+           ON CONFLICT(quota_key) DO UPDATE SET count=api_quota.count + excluded.count, updated_at=excluded.updated_at""",
+        (key, amount, stamp),
+    )
+    conn.commit()
+    return quota_get(conn, key)
+
+
