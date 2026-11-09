@@ -393,3 +393,79 @@ def contact_summary(conn: sqlite3.Connection, lead_id: int) -> dict[str, Any]:
         "own_domain_email": own_domain_email,
     }
 
+
+def list_leads_to_crawl(conn: sqlite3.Connection, campaign_id: str, *, retry_failed: bool = False) -> list[dict[str, Any]]:
+    if retry_failed:
+        sql = "SELECT * FROM leads WHERE campaign_id=? AND stage NOT IN ('approved','exported','contacted','replied','won','lost') ORDER BY id"
+    else:
+        sql = "SELECT * FROM leads WHERE campaign_id=? AND crawl_status='pending' ORDER BY id"
+    return [dict(r) for r in conn.execute(sql, (campaign_id,)).fetchall()]
+
+
+def save_crawl_result(
+    conn: sqlite3.Connection,
+    lead_id: int,
+    *,
+    crawl_status: str,
+    crawl_reason: str,
+    stage: str,
+    excluded_reason: str,
+    base_score: int,
+    total_score: int,
+    breakdown: dict[str, int],
+    signals: dict[str, Any],
+    distilled_text: str,
+    contacts: Iterable[Any],
+    commit: bool = False,
+) -> None:
+    stamp = now_iso()
+    conn.execute(
+        """UPDATE leads
+           SET crawl_status=?, crawl_reason=?, stage=?, excluded_reason=?,
+               base_score=?, total_score=?, score_breakdown_json=?, updated_at=?
+           WHERE id=?""",
+        (
+            crawl_status,
+            crawl_reason,
+            stage,
+            excluded_reason,
+            int(base_score),
+            int(total_score),
+            _dumps(breakdown),
+            stamp,
+            lead_id,
+        ),
+    )
+    upsert_contacts(conn, lead_id, contacts, replace=False, commit=False)
+    conn.execute(
+        """INSERT INTO site_signals(lead_id, signals_json, distilled_text, updated_at) VALUES (?,?,?,?)
+           ON CONFLICT(lead_id) DO UPDATE SET
+             signals_json=excluded.signals_json,
+             distilled_text=excluded.distilled_text,
+             updated_at=excluded.updated_at""",
+        (lead_id, _dumps(signals), distilled_text, stamp),
+    )
+    if commit:
+        conn.commit()
+
+
+def get_signals(conn: sqlite3.Connection, lead_id: int) -> dict[str, Any]:
+    row = conn.execute("SELECT signals_json, distilled_text FROM site_signals WHERE lead_id=?", (lead_id,)).fetchone()
+    if not row:
+        return {"signals": {}, "distilled_text": ""}
+    return {"signals": _loads(row["signals_json"], {}), "distilled_text": row["distilled_text"]}
+
+
+def list_leads_for_enrichment(
+    conn: sqlite3.Connection,
+    campaign_id: str,
+    *,
+    limit: int = 100,
+    include_already_enriched: bool = False,
+    require_site_text: bool = True,
+) -> list[dict[str, Any]]:
+    ai_clause = "" if include_already_enriched else "AND l.ai_status IN ('pending', 'failed', 'needs_manual')"
+    site_clause = (
+        "AND l.crawl_status='ok' AND COALESCE(ss.distilled_text, '') != ''"
+        if require_site_text
+        else ""
