@@ -469,3 +469,83 @@ def list_leads_for_enrichment(
         "AND l.crawl_status='ok' AND COALESCE(ss.distilled_text, '') != ''"
         if require_site_text
         else ""
+    )
+    rows = conn.execute(
+        f"""SELECT l.*, ss.signals_json, ss.distilled_text
+            FROM leads l
+            LEFT JOIN site_signals ss ON ss.lead_id = l.id
+            WHERE l.campaign_id=?
+              AND l.excluded_reason=''
+              AND l.stage != 'excluded'
+              {ai_clause}
+              {site_clause}
+            ORDER BY l.base_score DESC, l.id ASC
+            LIMIT ?""",
+        (campaign_id, limit),
+    ).fetchall()
+    out = []
+    for r in rows:
+        item = dict(r)
+        item["signals"] = _loads(item.pop("signals_json", "{}"), {})
+        item["score_breakdown"] = _loads(item.pop("score_breakdown_json", "{}"), {})
+        out.append(item)
+    return out
+
+
+def save_enrichment(
+    conn: sqlite3.Connection,
+    lead_id: int,
+    *,
+    provider: str,
+    model: str,
+    fit_verdict: str,
+    summary: str,
+    pain_angles: list[str],
+    email_hook: str,
+    call_opener: str,
+    raw_json: str,
+    ai_status: str,
+    total_score: int,
+    breakdown: dict[str, int],
+    draft_text: str,
+    error: str = "",
+    commit: bool = True,
+) -> None:
+    stamp = now_iso()
+    conn.execute(
+        """INSERT INTO enrichments(
+             lead_id, provider, model, fit_verdict, summary, pain_angles_json,
+             email_hook, call_opener, raw_json, error, updated_at
+           ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(lead_id) DO UPDATE SET
+             provider=excluded.provider, model=excluded.model, fit_verdict=excluded.fit_verdict,
+             summary=excluded.summary, pain_angles_json=excluded.pain_angles_json,
+             email_hook=excluded.email_hook, call_opener=excluded.call_opener,
+             raw_json=excluded.raw_json, error=excluded.error, updated_at=excluded.updated_at""",
+        (
+            lead_id, provider, model, fit_verdict, summary, _dumps(pain_angles),
+            email_hook, call_opener, raw_json, error, stamp,
+        ),
+    )
+    conn.execute(
+        """UPDATE leads
+           SET ai_status=?, total_score=?, score_breakdown_json=?,
+               stage=CASE WHEN stage IN ('new','crawled') AND ?='ok' THEN 'enriched' ELSE stage END,
+               updated_at=?
+           WHERE id=?""",
+        (ai_status, int(total_score), _dumps(breakdown), ai_status, stamp, lead_id),
+    )
+    if draft_text.strip():
+        save_draft(conn, lead_id, draft_text, edited=False, commit=False)
+    if commit:
+        conn.commit()
+
+
+def get_enrichment(conn: sqlite3.Connection, lead_id: int) -> dict[str, Any] | None:
+    row = conn.execute("SELECT * FROM enrichments WHERE lead_id=?", (lead_id,)).fetchone()
+    if not row:
+        return None
+    data = dict(row)
+    data["pain_angles"] = _loads(data.pop("pain_angles_json", "[]"), [])
+    return data
+
