@@ -312,3 +312,84 @@ def find_existing_lead(
     if domain:
         row = conn.execute(
             "SELECT * FROM leads WHERE campaign_id=? AND domain=? LIMIT 1", (campaign_id, domain)
+        ).fetchone()
+        if row:
+            return dict(row)
+    if phone_e164:
+        row = conn.execute(
+            "SELECT * FROM leads WHERE campaign_id=? AND phone_e164=? LIMIT 1", (campaign_id, phone_e164)
+        ).fetchone()
+        if row:
+            return dict(row)
+    if name:
+        row = conn.execute(
+            "SELECT * FROM leads WHERE campaign_id=? AND lower(name)=lower(?) LIMIT 1", (campaign_id, name)
+        ).fetchone()
+        if row:
+            return dict(row)
+    return None
+
+
+def upsert_contacts(
+    conn: sqlite3.Connection,
+    lead_id: int,
+    contacts: Iterable[Any],
+    *,
+    replace: bool = False,
+    commit: bool = True,
+) -> None:
+    if replace:
+        conn.execute("DELETE FROM contacts WHERE lead_id=?", (lead_id,))
+    stamp = now_iso()
+    rows = []
+    for item in contacts:
+        d = item.model_dump(mode="json") if hasattr(item, "model_dump") else dict(item)
+        val = str(d.get("value", "")).strip()
+        if not val:
+            continue
+        rows.append(
+            (lead_id, d["kind"], val, str(d.get("source_url", "")), 1 if d.get("own_domain") else 0, stamp)
+        )
+    if rows:
+        conn.executemany(
+            """INSERT OR IGNORE INTO contacts(lead_id, kind, value, source_url, own_domain, created_at)
+               VALUES (?,?,?,?,?,?)""",
+            rows,
+        )
+    if commit:
+        conn.commit()
+
+
+def get_contacts(conn: sqlite3.Connection, lead_id: int) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT * FROM contacts WHERE lead_id=? ORDER BY own_domain DESC, kind, value", (lead_id,)
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def contact_summary(conn: sqlite3.Connection, lead_id: int) -> dict[str, Any]:
+    rows = get_contacts(conn, lead_id)
+    emails = [r["value"] for r in rows if r["kind"] == "email"]
+    phones = [r["value"] for r in rows if r["kind"] == "phone"]
+    forms = [r["value"] for r in rows if r["kind"] == "form"]
+    socials = [r["value"] for r in rows if r["kind"] == "social"]
+    generic = {
+        "info", "contact", "hello", "hi", "admin", "office", "enquiries", "enquiry",
+        "sales", "support", "mail", "team", "reception", "bookings", "noreply",
+    }
+    named_email = any(e.split("@", 1)[0].lower() not in generic for e in emails if "@" in e)
+    own_domain_email = any(bool(r["own_domain"]) for r in rows if r["kind"] == "email")
+    return {
+        "emails": emails,
+        "phones": phones,
+        "forms": forms,
+        "socials": socials,
+        "has_email": bool(emails),
+        "has_phone": bool(phones),
+        "has_form": bool(forms),
+        "has_social": bool(socials),
+        "gate": bool(emails or phones or forms),
+        "named_email": named_email,
+        "own_domain_email": own_domain_email,
+    }
+
