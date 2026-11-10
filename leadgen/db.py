@@ -627,3 +627,81 @@ def save_outcome_note(conn: sqlite3.Connection, lead_id: int, outcome_note: str)
     )
     conn.commit()
 
+
+def mark_exported(conn: sqlite3.Connection, lead_ids: Iterable[int]) -> None:
+    ids = [int(i) for i in lead_ids]
+    if not ids:
+        return
+    stamp = now_iso()
+    placeholders = ",".join("?" for _ in ids)
+    conn.execute(
+        f"UPDATE leads SET stage=CASE WHEN stage='approved' THEN 'exported' ELSE stage END, updated_at=? WHERE id IN ({placeholders})",
+        [stamp, *ids],
+    )
+    conn.execute(
+        f"UPDATE drafts SET exported_at=?, status=CASE WHEN status='approved' THEN 'exported' ELSE status END, updated_at=? WHERE lead_id IN ({placeholders})",
+        [stamp, stamp, *ids],
+    )
+    conn.commit()
+
+
+def _lead_filter_sql(
+    campaign_id: str,
+    *,
+    stage: str = "active",
+    channel: str = "all",
+    crawl_status: str = "all",
+    min_score: int = 0,
+    flagged_only: bool = False,
+    followup_due: bool = False,
+    search: str = "",
+    ids: list[int] | None = None,
+) -> tuple[str, list[Any]]:
+    clauses = ["l.campaign_id=?"]
+    params: list[Any] = [campaign_id]
+    if ids:
+        placeholders = ",".join("?" for _ in ids)
+        clauses.append(f"l.id IN ({placeholders})")
+        params.extend(ids)
+    if stage == "active":
+        clauses.append("l.stage != 'excluded'")
+    elif stage and stage != "all":
+        clauses.append("l.stage = ?")
+        params.append(stage)
+    if crawl_status and crawl_status != "all":
+        clauses.append("l.crawl_status = ?")
+        params.append(crawl_status)
+    if flagged_only:
+        clauses.append("l.flagged = 1")
+    if followup_due:
+        clauses.append("l.stage = 'contacted' AND l.contacted_at != '' AND (julianday('now') - julianday(l.contacted_at)) >= 3")
+    if channel == "email":
+        clauses.append("EXISTS (SELECT 1 FROM contacts c WHERE c.lead_id=l.id AND c.kind='email')")
+    elif channel == "phone":
+        clauses.append("EXISTS (SELECT 1 FROM contacts c WHERE c.lead_id=l.id AND c.kind='phone')")
+    elif channel == "form":
+        clauses.append("EXISTS (SELECT 1 FROM contacts c WHERE c.lead_id=l.id AND c.kind='form')")
+    if min_score > 0:
+        clauses.append("l.total_score >= ?")
+        params.append(int(min_score))
+    if search.strip():
+        like = f"%{search.strip().lower()}%"
+        clauses.append(
+            "(lower(l.name) LIKE ? OR lower(l.domain) LIKE ? OR lower(l.address) LIKE ? OR lower(l.notes) LIKE ? OR lower(l.tags_json) LIKE ?)"
+        )
+        params.extend([like, like, like, like, like])
+    return " AND ".join(clauses), params
+
+
+def query_leads(
+    conn: sqlite3.Connection,
+    campaign_id: str,
+    *,
+    stage: str = "active",
+    channel: str = "all",
+    crawl_status: str = "all",
+    min_score: int = 0,
+    flagged_only: bool = False,
+    followup_due: bool = False,
+    search: str = "",
+    ids: list[int] | None = None,
