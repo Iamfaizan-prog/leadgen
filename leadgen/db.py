@@ -776,3 +776,89 @@ def campaign_signal_summary(conn: sqlite3.Connection, campaign_id: str) -> list[
     """Top detected tech stack, portals, hiring, and keyword hits across active crawled leads."""
     from collections import Counter
 
+    rows = conn.execute(
+        """SELECT ss.signals_json
+           FROM site_signals ss
+           JOIN leads l ON l.id = ss.lead_id
+           WHERE l.campaign_id=? AND l.crawl_status='ok' AND l.stage != 'excluded'""",
+        (campaign_id,),
+    ).fetchall()
+    counts: Counter[str] = Counter()
+    for r in rows:
+        sig = _loads(r["signals_json"], {})
+        for item in sig.get("cms") or []:
+            counts[item] += 1
+        for item in sig.get("tools") or []:
+            counts[item] += 1
+        for item in sig.get("keyword_hits") or []:
+            counts[f"hit:{item}"] += 1
+        if sig.get("has_client_portal"):
+            counts["Client Portal"] += 1
+        if sig.get("has_careers_page"):
+            counts["Careers / Hiring"] += 1
+        if (sig.get("pdf_count") or 0) > 0:
+            counts["Downloadable PDFs"] += 1
+    return counts.most_common(10)
+
+
+def rescore_campaign_signals(conn: sqlite3.Connection, campaign: Any, presets: dict[str, Any]) -> int:
+    """Re-match target_signals against stored site copy and recompute scores with zero network calls."""
+    from . import config, score
+
+    target_kws = [k.lower() for k in config.effective_target_signals(campaign, presets)]
+    rows = conn.execute(
+        """SELECT l.*, ss.signals_json, ss.distilled_text, e.fit_verdict, e.pain_angles_json
+           FROM leads l
+           JOIN site_signals ss ON ss.lead_id = l.id
+           LEFT JOIN enrichments e ON e.lead_id = l.id
+           WHERE l.campaign_id=? AND l.crawl_status='ok' AND l.stage != 'excluded'""",
+        (campaign.id,),
+    ).fetchall()
+    updated = 0
+    stamp = now_iso()
+    with transaction(conn):
+        for r in rows:
+            lead = dict(r)
+            sig = _loads(lead.get("signals_json"), {})
+            distilled = (lead.get("distilled_text") or "").lower()
+            sig["keyword_hits"] = [kw for kw in target_kws if kw in distilled]
+            cs = contact_summary(conn, lead["id"])
+            base_score, breakdown = score.compute_base_score(lead, cs, sig)
+            total_score = base_score
+            if lead.get("fit_verdict"):
+                angles = _loads(lead.get("pain_angles_json"), [])
+                total_score, breakdown = score.compute_total_score(
+                    base_score, breakdown, lead["fit_verdict"], len(angles)
+                )
+            conn.execute(
+                "UPDATE site_signals SET signals_json=?, updated_at=? WHERE lead_id=?",
+                (_dumps(sig), stamp, lead["id"]),
+            )
+            conn.execute(
+                "UPDATE leads SET base_score=?, total_score=?, score_breakdown_json=?, updated_at=? WHERE id=?",
+                (base_score, total_score, _dumps(breakdown), stamp, lead["id"]),
+            )
+            updated += 1
+    return updated
+
+
+def next_review_lead_id(conn: sqlite3.Connection, campaign_id: str, after_id: int | None = None) -> int | None:
+    if after_id is None:
+        row = conn.execute(
+            """SELECT id FROM leads
+               WHERE campaign_id=? AND stage IN ('crawled','enriched') AND excluded_reason=''
+               ORDER BY total_score DESC, id ASC LIMIT 1""",
+            (campaign_id,),
+        ).fetchone()
+        if row:
+            return int(row["id"])
+    row = conn.execute(
+        """SELECT id FROM leads
+           WHERE campaign_id=? AND excluded_reason='' AND id != COALESCE(?, -1)
+             AND stage IN ('crawled','enriched','approved')
+           ORDER BY CASE WHEN stage IN ('crawled','enriched') THEN 0 ELSE 1 END,
+                    total_score DESC, id ASC
+           LIMIT 1""",
+        (campaign_id, after_id),
+    ).fetchone()
+    return int(row["id"]) if row else None
