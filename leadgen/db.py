@@ -549,3 +549,81 @@ def get_enrichment(conn: sqlite3.Connection, lead_id: int) -> dict[str, Any] | N
     data["pain_angles"] = _loads(data.pop("pain_angles_json", "[]"), [])
     return data
 
+
+def save_draft(
+    conn: sqlite3.Connection,
+    lead_id: int,
+    draft_text: str,
+    *,
+    edited: bool = True,
+    commit: bool = True,
+) -> None:
+    stamp = now_iso()
+    guard = "drafts.approved_at=''" if edited else "drafts.approved_at='' AND drafts.edited=0"
+    conn.execute(
+        f"""INSERT INTO drafts(lead_id, draft_text, edited, updated_at) VALUES (?,?,?,?)
+            ON CONFLICT(lead_id) DO UPDATE SET
+              draft_text=excluded.draft_text,
+              edited=excluded.edited,
+              updated_at=excluded.updated_at
+            WHERE {guard}""",
+        (lead_id, draft_text, 1 if edited else 0, stamp),
+    )
+    if commit:
+        conn.commit()
+
+
+def approve_draft(conn: sqlite3.Connection, lead_id: int, draft_text: str, final_text: str) -> str:
+    digest = hashlib.sha256(final_text.encode("utf-8")).hexdigest()
+    stamp = now_iso()
+    conn.execute(
+        """INSERT INTO drafts(lead_id, draft_text, final_text, approved_hash, approved_at, status, edited, updated_at)
+           VALUES (?,?,?,?,?,'approved',1,?)
+           ON CONFLICT(lead_id) DO UPDATE SET
+             draft_text=excluded.draft_text,
+             final_text=excluded.final_text,
+             approved_hash=excluded.approved_hash,
+             approved_at=excluded.approved_at,
+             status='approved',
+             edited=1,
+             updated_at=excluded.updated_at""",
+        (lead_id, draft_text, final_text, digest, stamp, stamp),
+    )
+    conn.execute("UPDATE leads SET stage='approved', updated_at=? WHERE id=?", (stamp, lead_id))
+    conn.commit()
+    return digest
+
+
+def get_draft(conn: sqlite3.Connection, lead_id: int) -> dict[str, Any] | None:
+    row = conn.execute("SELECT * FROM drafts WHERE lead_id=?", (lead_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def update_lead_stage(conn: sqlite3.Connection, lead_id: int, stage: str) -> None:
+    stamp = now_iso()
+    conn.execute(
+        """UPDATE leads
+           SET stage=?,
+               contacted_at=CASE WHEN ?='contacted' AND contacted_at='' THEN ? ELSE contacted_at END,
+               updated_at=?
+           WHERE id=?""",
+        (stage, stage, stamp, stamp, lead_id),
+    )
+    if stage in {"exported", "contacted", "replied", "won", "lost"}:
+        conn.execute(
+            """UPDATE drafts SET status=?,
+                 exported_at=CASE WHEN ?='exported' AND exported_at='' THEN ? ELSE exported_at END,
+                 updated_at=?
+               WHERE lead_id=?""",
+            (stage, stage, stamp, stamp, lead_id),
+        )
+    conn.commit()
+
+
+def save_outcome_note(conn: sqlite3.Connection, lead_id: int, outcome_note: str) -> None:
+    conn.execute(
+        "UPDATE leads SET outcome_note=?, updated_at=? WHERE id=?",
+        (outcome_note.strip(), now_iso(), lead_id),
+    )
+    conn.commit()
+
