@@ -1,0 +1,5 @@
+ALTER TABLE leads ADD COLUMN flagged INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE leads ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE leads ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+
+CREATE INDEX IF NOT EXISTS idx_leads_flagged ON leads(campaign_id, flagged);
