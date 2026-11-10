@@ -705,3 +705,74 @@ def query_leads(
     followup_due: bool = False,
     search: str = "",
     ids: list[int] | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[dict[str, Any]], int]:
+    where, params = _lead_filter_sql(
+        campaign_id,
+        stage=stage,
+        channel=channel,
+        crawl_status=crawl_status,
+        min_score=min_score,
+        flagged_only=flagged_only,
+        followup_due=followup_due,
+        search=search,
+        ids=ids,
+    )
+    total = int(conn.execute(f"SELECT COUNT(*) FROM leads l WHERE {where}", params).fetchone()[0])
+    sql = f"""
+        SELECT l.*,
+               ss.signals_json, ss.distilled_text,
+               e.provider AS ai_provider, e.model AS ai_model, e.fit_verdict,
+               e.summary, e.pain_angles_json, e.email_hook, e.call_opener,
+               d.final_text, d.draft_text, d.approved_at,
+               (SELECT GROUP_CONCAT(c.value, '; ') FROM contacts c WHERE c.lead_id=l.id AND c.kind='email') AS emails_csv,
+               (SELECT GROUP_CONCAT(c.value, '; ') FROM contacts c WHERE c.lead_id=l.id AND c.kind='phone') AS phones_csv,
+               (SELECT GROUP_CONCAT(c.value, '; ') FROM contacts c WHERE c.lead_id=l.id AND c.kind='form') AS forms_csv,
+               (SELECT GROUP_CONCAT(c.value, '; ') FROM contacts c WHERE c.lead_id=l.id AND c.kind='social') AS socials_csv
+        FROM leads l
+        LEFT JOIN site_signals ss ON ss.lead_id = l.id
+        LEFT JOIN enrichments e ON e.lead_id = l.id
+        LEFT JOIN drafts d ON d.lead_id = l.id
+        WHERE {where}
+        ORDER BY l.flagged DESC, l.total_score DESC, l.base_score DESC, l.id ASC
+        LIMIT ? OFFSET ?
+    """
+    rows = conn.execute(sql, [*params, limit, offset]).fetchall()
+    out = []
+    for r in rows:
+        item = dict(r)
+        item["score_breakdown"] = _loads(item.pop("score_breakdown_json", "{}"), {})
+        item["tags"] = _loads(item.pop("tags_json", "[]"), [])
+        item["flagged"] = bool(item.get("flagged"))
+        item["signals"] = _loads(item.pop("signals_json", "{}"), {})
+        item["pain_angles"] = _loads(item.pop("pain_angles_json", "[]"), [])
+        out.append(item)
+    return out, total
+
+
+def campaign_stats(conn: sqlite3.Connection, campaign_id: str) -> dict[str, int]:
+    row = conn.execute(
+        """SELECT
+             COUNT(*) AS total,
+             SUM(CASE WHEN crawl_status='pending' THEN 1 ELSE 0 END) AS crawl_pending,
+             SUM(CASE WHEN crawl_status='ok' THEN 1 ELSE 0 END) AS crawl_ok,
+             SUM(CASE WHEN stage='excluded' THEN 1 ELSE 0 END) AS excluded,
+             SUM(CASE WHEN stage!='excluded' AND crawl_status!='pending' THEN 1 ELSE 0 END) AS active,
+             SUM(CASE WHEN ai_status='ok' THEN 1 ELSE 0 END) AS enriched,
+             SUM(CASE WHEN flagged=1 THEN 1 ELSE 0 END) AS flagged,
+             SUM(CASE WHEN stage='approved' THEN 1 ELSE 0 END) AS approved,
+             SUM(CASE WHEN stage='exported' THEN 1 ELSE 0 END) AS exported,
+             SUM(CASE WHEN stage='contacted' THEN 1 ELSE 0 END) AS contacted,
+             SUM(CASE WHEN stage='replied' THEN 1 ELSE 0 END) AS replied,
+             SUM(CASE WHEN stage='contacted' AND contacted_at != '' AND (julianday('now') - julianday(contacted_at)) >= 3 THEN 1 ELSE 0 END) AS followup_due
+           FROM leads WHERE campaign_id=?""",
+        (campaign_id,),
+    ).fetchone()
+    return {k: int(row[k] or 0) for k in row.keys()}
+
+
+def campaign_signal_summary(conn: sqlite3.Connection, campaign_id: str) -> list[tuple[str, int]]:
+    """Top detected tech stack, portals, hiring, and keyword hits across active crawled leads."""
+    from collections import Counter
+
