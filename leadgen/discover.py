@@ -65,3 +65,63 @@ def is_excluded_lead(item: LeadInput, campaign: Campaign) -> bool:
     }
     return any(domain == b or domain.endswith("." + b) for b in blocked)
 
+
+# ------------------------------------------------------------------ DuckDuckGo HTML (Free, no API key)
+def _decode_ddg_href(href: str) -> str:
+    if not href:
+        return ""
+    if href.startswith("//"):
+        href = "https:" + href
+    parsed = urlparse(href)
+    if "duckduckgo.com" in parsed.netloc and parsed.path.startswith("/l/"):
+        uddg = parse_qs(parsed.query).get("uddg")
+        if uddg:
+            return uddg[0]
+    return href
+
+
+def parse_ddg_html(html: str) -> list[dict[str, str]]:
+    soup = BeautifulSoup(html or "", "html.parser")
+    results: list[dict[str, str]] = []
+    for card in soup.select(".result__body, .result"):
+        link = card.select_one("a.result__a") or card.select_one("a[href]")
+        if not link:
+            continue
+        raw_href = str(link.get("href", "")).strip()
+        target_url = _decode_ddg_href(raw_href)
+        if not target_url.startswith(("http://", "https://")):
+            continue
+        title = normalize_name(link.get_text(" ", strip=True))
+        snippet_el = card.select_one(".result__snippet")
+        snippet = snippet_el.get_text(" ", strip=True) if snippet_el else ""
+        results.append({"title": title, "url": target_url, "snippet": snippet})
+    return results
+
+
+def _ddgs_search(query: str, max_results: int, region: str = "us-en") -> list[dict[str, str]]:
+    from ddgs import DDGS
+
+    raw = DDGS().text(query, region=region, max_results=max_results)
+    return [
+        {
+            "title": str(r.get("title") or ""),
+            "url": str(r.get("href") or r.get("url") or ""),
+            "snippet": str(r.get("body") or r.get("snippet") or ""),
+        }
+        for r in (raw or [])
+    ]
+
+
+def discover_ddg(
+    campaign: Campaign,
+    settings: Settings,
+    presets: dict[str, Preset],
+    *,
+    http_client: httpx.Client | None = None,
+) -> list[LeadInput]:
+    """Free multi-backend web search discovery (ddgs -> Bing/Brave/DDG, with explicit block reporting)."""
+    preset = presets.get(campaign.niche)
+    niche_label = preset.display if preset and preset.display else campaign.niche.replace("_", " ")
+    base_query = campaign.google_query.strip() or f"{niche_label} {campaign.region}".strip()
+    exclusions = "-site:yelp.com -site:linkedin.com -site:facebook.com -site:yellowpages.com -site:bbb.org"
+
