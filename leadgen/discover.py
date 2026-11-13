@@ -125,3 +125,67 @@ def discover_ddg(
     base_query = campaign.google_query.strip() or f"{niche_label} {campaign.region}".strip()
     exclusions = "-site:yelp.com -site:linkedin.com -site:facebook.com -site:yellowpages.com -site:bbb.org"
 
+    queries = [f"{base_query} {exclusions}"]
+    signals = config.effective_target_signals(campaign, presets)
+    if signals:
+        queries.append(f'{niche_label} "{signals[0]}" {campaign.region} {exclusions}')
+    if len(signals) > 1:
+        queries.append(f'{niche_label} "{signals[1]}" {campaign.region} {exclusions}')
+
+    region_map = {"US": "us-en", "UK": "uk-en", "AU": "au-en"}
+    ddg_region = region_map.get(campaign.country.value, "wt-wt")
+
+    raw_results: list[dict[str, str]] = []
+    errors: list[str] = []
+
+    use_ddgs = http_client is None
+    if use_ddgs:
+        try:
+            for idx, q in enumerate(queries):
+                if idx > 0:
+                    time.sleep(1.5)
+                rows = _ddgs_search(q, max_results=max(25, campaign.max_businesses), region=ddg_region)
+                raw_results.extend(rows)
+        except ImportError:
+            use_ddgs = False
+            errors.append("ddgs package not installed")
+        except Exception as exc:
+            errors.append(f"ddgs: {exc}")
+
+    if not raw_results:
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+        }
+        own_client = http_client is None
+        client = http_client or httpx.Client(timeout=20.0, follow_redirects=True)
+        try:
+            for idx, q in enumerate(queries):
+                if idx > 0:
+                    time.sleep(2.0)
+                resp = client.get(f"https://html.duckduckgo.com/html/?q={quote_plus(q)}", headers=headers)
+                if resp.status_code == 202:
+                    errors.append("html.duckduckgo.com returned HTTP 202 (bot check)")
+                    break
+                if resp.status_code >= 400:
+                    errors.append(f"html.duckduckgo.com HTTP {resp.status_code}")
+                    continue
+                parsed = parse_ddg_html(resp.text)
+                if not parsed and "anomaly" in resp.text.lower():
+                    errors.append("html.duckduckgo.com served CAPTCHA challenge")
+                    break
+                raw_results.extend(parsed)
+        finally:
+            if own_client:
+                client.close()
+
+    if not raw_results and errors:
+        raise RuntimeError(
+            "Web search blocked or failed (" + "; ".join(errors) + "). "
+            "Run 'pip install ddgs' or use Google Maps (gmaps) / CSV import."
+        )
+
