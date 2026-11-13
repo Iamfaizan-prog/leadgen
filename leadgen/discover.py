@@ -189,3 +189,73 @@ def discover_ddg(
             "Run 'pip install ddgs' or use Google Maps (gmaps) / CSV import."
         )
 
+    out: list[LeadInput] = []
+    seen_domains: set[str] = set()
+    for item in raw_results:
+        website, domain = normalize_website(item.get("url", ""))
+        if not domain or domain in seen_domains:
+            continue
+        parsed_url = urlparse(website)
+        root_site = f"{parsed_url.scheme}://{parsed_url.netloc}"
+        title_clean = re.split(r"\s+[|\-–—:]\s+", item.get("title", ""))[0].strip() or domain
+        lead = LeadInput(
+            name=title_clean[:120],
+            website=root_site,
+            domain=domain,
+            source="ddg",
+            source_id=f"ddg:{domain}",
+        )
+        if is_excluded_lead(lead, campaign):
+            continue
+        seen_domains.add(domain)
+        out.append(lead)
+        if len(out) >= campaign.max_businesses:
+            break
+    return out
+
+
+def discover_gmaps(
+    campaign: Campaign,
+    settings: Settings,
+    presets: dict[str, Preset],
+) -> list[LeadInput]:
+    """Free live Google Maps discovery via Playwright (supports multi-query ';' and system Chrome fallback)."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as exc:
+        raise RuntimeError("Playwright not installed. Run: pip install playwright && playwright install chromium") from exc
+
+    from .playwright_fallback import launch_chromium
+
+    preset = presets.get(campaign.niche)
+    niche_label = preset.display if preset and preset.display else campaign.niche.replace("_", " ")
+    raw_query = campaign.google_query.strip() or f"{niche_label} in {campaign.region}".strip()
+    queries = [q.strip() for q in raw_query.split(";") if q.strip()]
+    target_count = max(1, int(campaign.max_businesses))
+
+    out: list[LeadInput] = []
+    seen_place_urls: list[str] = []
+    seen_set: set[str] = set()
+
+    with sync_playwright() as pw:
+        browser = launch_chromium(pw, headless=settings.crawl.gmaps_headless)
+        try:
+            ctx = browser.new_context(locale="en-US", viewport={"width": 1280, "height": 900})
+            page = ctx.new_page()
+
+            for q in queries:
+                if len(seen_place_urls) >= target_count:
+                    break
+                search_url = f"https://www.google.com/maps/search/{quote_plus(q)}?hl=en"
+                page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
+
+                for btn_name in ("Accept all", "Reject all", "I agree"):
+                    btn = page.get_by_role("button", name=btn_name)
+                    if btn.count() > 0:
+                        try:
+                            btn.first.click(timeout=2000)
+                            page.wait_for_timeout(1000)
+                            break
+                        except Exception:
+                            pass
+
