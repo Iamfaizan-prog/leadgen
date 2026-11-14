@@ -324,3 +324,63 @@ def discover_gmaps(
                     if addr_btn.count():
                         address = (addr_btn.get_attribute("aria-label") or addr_btn.inner_text() or "").replace("Address:", "").strip()
 
+                    if not (website or phone):
+                        continue
+
+                    lead = LeadInput(
+                        name=name,
+                        website=website,
+                        domain=domain,
+                        phone_e164=phone,
+                        address=address,
+                        source="gmaps",
+                        source_id=place_url.split("?")[0][-120:],
+                    )
+                    if not is_excluded_lead(lead, campaign):
+                        out.append(lead)
+                except Exception as exc:
+                    log.debug("Skipping gmaps place %s: %s", place_url, exc)
+        finally:
+            browser.close()
+    return out
+
+
+def normalize_website(website: str) -> tuple[str, str]:
+    text = (website or "").strip()
+    if not text:
+        return "", ""
+    if not text.startswith(("http://", "https://")):
+        text = "https://" + text
+    try:
+        parsed = urlparse(text)
+    except ValueError:
+        return "", ""
+    host = (parsed.netloc or "").lower().split(":", 1)[0]
+    bare = host[4:] if host.startswith("www.") else host
+    if not bare or "." not in bare:
+        return "", ""
+    clean = parsed._replace(netloc=host, query="", fragment="").geturl().rstrip("/")
+    return clean, bare
+
+
+def normalize_phone(raw: str) -> str:
+    text = (raw or "").strip()
+    if not text:
+        return ""
+    has_plus = text.startswith("+")
+    digits = re.sub(r"\D", "", text)
+    if len(digits) < 7:
+        return ""
+    return ("+" if has_plus else "") + digits
+
+
+def normalize_name(name: str) -> str:
+    return " ".join((name or "").split())
+
+
+# ------------------------------------------------------------------ CSV / Directory
+def parse_csv_bytes(data: bytes) -> list[dict[str, str]]:
+    text = data.decode("utf-8-sig", errors="replace")
+    return [{k: str(v or "") for k, v in row.items()} for row in csv.DictReader(io.StringIO(text))]
+
+
