@@ -259,3 +259,68 @@ def discover_gmaps(
                         except Exception:
                             pass
 
+                feed = page.locator('div[role="feed"]')
+                try:
+                    feed.wait_for(state="visible", timeout=12000)
+                except Exception:
+                    if "/maps/place/" in page.url:
+                        clean_href = page.url.split("?")[0]
+                        if clean_href not in seen_set:
+                            seen_set.add(clean_href)
+                            seen_place_urls.append(page.url)
+                    continue
+
+                stagnant = 0
+                last_count = 0
+                while len(seen_place_urls) < target_count and stagnant < 5:
+                    links = feed.locator('a[href*="/maps/place/"]')
+                    count = links.count()
+                    for i in range(count):
+                        href = links.nth(i).get_attribute("href") or ""
+                        clean_href = href.split("?")[0]
+                        if clean_href and clean_href not in seen_set:
+                            seen_set.add(clean_href)
+                            seen_place_urls.append(href)
+                    if len(seen_place_urls) >= target_count:
+                        break
+                    if len(seen_place_urls) == last_count:
+                        stagnant += 1
+                    else:
+                        stagnant = 0
+                        last_count = len(seen_place_urls)
+                    feed.evaluate("(el) => { el.scrollTop = el.scrollHeight; }")
+                    page.wait_for_timeout(1500)
+
+            for place_url in seen_place_urls[:target_count]:
+                try:
+                    page.goto(place_url, wait_until="domcontentloaded", timeout=20000)
+                    main_pane = page.locator('div[role="main"]').first
+                    main_pane.wait_for(state="visible", timeout=8000)
+                    page.wait_for_timeout(500)
+
+                    pane_text = (main_pane.inner_text() or "").lower()
+                    if "permanently closed" in pane_text:
+                        continue
+
+                    name_el = main_pane.locator("h1").first
+                    name = normalize_name(name_el.inner_text() if name_el.count() else "")
+                    if not name:
+                        continue
+
+                    website_raw = ""
+                    web_btn = main_pane.locator('a[data-item-id="authority"]').first
+                    if web_btn.count():
+                        website_raw = web_btn.get_attribute("href") or ""
+                    website, domain = normalize_website(website_raw)
+
+                    phone_raw = ""
+                    ph_btn = main_pane.locator('button[data-item-id^="phone:tel:"]').first
+                    if ph_btn.count():
+                        phone_raw = (ph_btn.get_attribute("data-item-id") or "").replace("phone:tel:", "")
+                    phone = normalize_phone(phone_raw)
+
+                    address = ""
+                    addr_btn = main_pane.locator('button[data-item-id="address"]').first
+                    if addr_btn.count():
+                        address = (addr_btn.get_attribute("aria-label") or addr_btn.inner_text() or "").replace("Address:", "").strip()
+
