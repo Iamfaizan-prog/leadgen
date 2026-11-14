@@ -457,3 +457,62 @@ def _overpass_query(tags_list: list[dict[str, str]], radius_km: float, lat: floa
     lines.append("out center tags;")
     return "\n".join(lines)
 
+
+def _osm_address(tags: dict[str, Any]) -> str:
+    parts = [
+        " ".join(str(tags.get(k, "")).split())
+        for k in ("addr:housenumber", "addr:street", "addr:city", "addr:postcode")
+    ]
+    return ", ".join(p for p in parts if p)
+
+
+def discover_osm(
+    campaign: Campaign,
+    settings: Settings,
+    presets: dict[str, Preset],
+    *,
+    http_client: httpx.Client | None = None,
+) -> list[LeadInput]:
+    if config.user_agent_is_placeholder(settings.user_agent):
+        raise RuntimeError("Network disabled: replace placeholder user_agent in config/settings.yaml")
+    preset = presets.get(campaign.niche)
+    tags_list = campaign.osm_tags or (preset.osm if preset else [])
+    if not tags_list:
+        raise ValueError(f"No OSM tags configured for campaign '{campaign.id}' / niche '{campaign.niche}'")
+    if not campaign.region.strip():
+        raise ValueError("Campaign region is required for OSM discovery")
+
+    own_client = http_client is None
+    client = http_client or httpx.Client(timeout=max(30.0, settings.crawl.timeout_seconds))
+    try:
+        geo_url = f"{OSM_NOMINATIM}?{urlencode({'q': campaign.region, 'format': 'json', 'limit': 1})}"
+        geo_resp = client.get(geo_url, headers={"User-Agent": settings.user_agent})
+        geo_resp.raise_for_status()
+        places = geo_resp.json()
+        if not places:
+            raise ValueError(f"Nominatim could not geocode region '{campaign.region}'")
+        lat, lon = float(places[0]["lat"]), float(places[0]["lon"])
+        query = _overpass_query(tags_list, campaign.radius_km, lat, lon)
+
+        errors: list[str] = []
+        for mirror in settings.discovery.overpass_mirrors:
+            endpoint = mirror.rstrip("/")
+            if not endpoint.endswith("/api/interpreter"):
+                endpoint += "/api/interpreter"
+            try:
+                resp = client.post(
+                    endpoint,
+                    data={"data": query},
+                    headers={"User-Agent": settings.user_agent, "Accept": "*/*"},
+                    timeout=90.0,
+                )
+                if resp.status_code >= 400:
+                    errors.append(f"{mirror}: HTTP {resp.status_code}")
+                    continue
+                data = resp.json()
+                out: list[LeadInput] = []
+                for el in data.get("elements", []):
+                    tags = el.get("tags") or {}
+                    name = normalize_name(tags.get("name", ""))
+                    if not name:
+                        continue
