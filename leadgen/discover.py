@@ -384,3 +384,76 @@ def parse_csv_bytes(data: bytes) -> list[dict[str, str]]:
     return [{k: str(v or "") for k, v in row.items()} for row in csv.DictReader(io.StringIO(text))]
 
 
+def infer_csv_mapping(columns: list[str]) -> dict[str, str]:
+    aliases = {
+        "name": ("name", "business", "business_name", "company", "company_name", "title"),
+        "website": ("website", "url", "site", "web", "domain", "website_url"),
+        "phone": ("phone", "tel", "telephone", "phone_number", "mobile"),
+        "email": ("email", "mail", "contact_email", "e-mail"),
+        "address": ("address", "location", "full_address", "street"),
+    }
+    lowered = {col.strip().lower(): col for col in columns}
+    mapping: dict[str, str] = {}
+    for field, candidates in aliases.items():
+        for cand in candidates:
+            if cand in lowered:
+                mapping[field] = lowered[cand]
+                break
+        if field not in mapping:
+            for col_low, orig in lowered.items():
+                if any(cand in col_low for cand in candidates):
+                    mapping[field] = orig
+                    break
+    return mapping
+
+
+def discover_csv(
+    rows: list[dict[str, Any]],
+    *,
+    mapping: dict[str, str] | None = None,
+    source_name: str = "upload.csv",
+) -> list[LeadInput]:
+    if not rows:
+        return []
+    cols = list(rows[0].keys())
+    col_map = mapping or infer_csv_mapping(cols)
+    out: list[LeadInput] = []
+    for idx, row in enumerate(rows, start=1):
+        name = normalize_name(str(row.get(col_map.get("name", "name"), "") or ""))
+        if not name:
+            continue
+        raw_site = str(row.get(col_map.get("website", "website"), "") or "").strip()
+        website, domain = normalize_website(raw_site)
+        phone = normalize_phone(str(row.get(col_map.get("phone", "phone"), "") or ""))
+        email = str(row.get(col_map.get("email", "email"), "") or "").strip().lower()
+        address = " ".join(str(row.get(col_map.get("address", "address"), "") or "").split())
+        # Keep any lead that has at least a website, phone, or email
+        if not (website or phone or email):
+            continue
+        out.append(
+            LeadInput(
+                name=name,
+                website=website,
+                domain=domain,
+                phone_e164=phone,
+                email=email,
+                address=address,
+                source="csv",
+                source_id=f"{source_name}:{idx}",
+            )
+        )
+    return out
+
+
+# ------------------------------------------------------------------ OSM / Overpass
+def _overpass_query(tags_list: list[dict[str, str]], radius_km: float, lat: float, lon: float) -> str:
+    radius_m = int(max(1.0, radius_km) * 1000)
+    lines = ["[out:json][timeout:90];", "("]
+    for tags in tags_list:
+        cond = "".join(f'["{k}"="{v}"]' for k, v in tags.items() if k and v)
+        if cond:
+            lines.append(f"  nwr{cond}(around:{radius_m},{lat},{lon});")
+    lines.append(");")
+    lines.append("out center tags;")
+    return "\n".join(lines)
+
