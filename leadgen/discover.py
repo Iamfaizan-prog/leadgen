@@ -581,3 +581,60 @@ def discover_google_places(
         while True:
             if used >= cap:
                 break
+            page_payload = dict(payload)
+            if page_token:
+                page_payload["pageToken"] = page_token
+            resp = client.post(
+                GOOGLE_PLACES_ENDPOINT,
+                json=page_payload,
+                headers={
+                    "X-Goog-Api-Key": key,
+                    "X-Goog-FieldMask": GOOGLE_FIELDS,
+                    "Content-Type": "application/json",
+                },
+            )
+            used = db.quota_bump(conn, quota_key, 1)
+            if resp.status_code >= 400:
+                raise RuntimeError(f"Google Places HTTP {resp.status_code}: {resp.text[:250]}")
+            body = resp.json()
+            for place in body.get("places", []):
+                name = normalize_name((place.get("displayName") or {}).get("text", ""))
+                if not name:
+                    continue
+                website, domain = normalize_website(place.get("websiteUri", ""))
+                phone = normalize_phone(place.get("nationalPhoneNumber", ""))
+                out.append(
+                    LeadInput(
+                        name=name,
+                        website=website,
+                        domain=domain,
+                        phone_e164=phone,
+                        address=(place.get("formattedAddress") or "").replace("\n", ", "),
+                        source="google",
+                        source_id=f"google:{place.get('id', '')}",
+                    )
+                )
+            page_token = str(body.get("nextPageToken") or "")
+            if not page_token or page_token in seen_tokens:
+                break
+            seen_tokens.add(page_token)
+        return out
+    finally:
+        if own_client:
+            client.close()
+
+
+# ------------------------------------------------------------------ DB ingestion + cheap indexed dedupe
+def ingest_leads(
+    conn: Any,
+    campaign: Campaign,
+    leads: list[LeadInput],
+    *,
+    limit: int | None = None,
+) -> dict[str, int]:
+    db.save_campaign(conn, campaign)
+    cap = max(1, int(limit or campaign.max_businesses))
+    imported = 0
+    deduped = 0
+    stamp = db.now_iso()
+
