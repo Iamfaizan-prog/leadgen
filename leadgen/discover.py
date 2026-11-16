@@ -516,3 +516,68 @@ def discover_osm(
                     name = normalize_name(tags.get("name", ""))
                     if not name:
                         continue
+                    website, domain = normalize_website(
+                        tags.get("website") or tags.get("contact:website") or tags.get("url") or ""
+                    )
+                    phone = normalize_phone(tags.get("phone") or tags.get("contact:phone") or "")
+                    email = str(tags.get("email") or tags.get("contact:email") or "").strip().lower()
+                    out.append(
+                        LeadInput(
+                            name=name,
+                            website=website,
+                            domain=domain,
+                            phone_e164=phone,
+                            email=email,
+                            address=_osm_address(tags),
+                            source="osm",
+                            source_id=f"osm:{el.get('type', 'node')}/{el.get('id', '')}",
+                        )
+                    )
+                return out
+            except Exception as exc:
+                errors.append(f"{mirror}: {exc}")
+                log.warning("Overpass mirror failed (%s): %s", mirror, exc)
+        raise RuntimeError("All Overpass mirrors failed: " + " | ".join(errors))
+    finally:
+        if own_client:
+            client.close()
+
+
+# ------------------------------------------------------------------ Google Places (v1)
+def discover_google_places(
+    campaign: Campaign,
+    settings: Settings,
+    presets: dict[str, Preset],
+    conn: Any,
+    *,
+    http_client: httpx.Client | None = None,
+) -> list[LeadInput]:
+    if not settings.discovery.google_enabled:
+        raise ValueError("Google Places is disabled in config/settings.yaml (discovery.google_enabled: false)")
+    key = config.api_key("GOOGLE_PLACES_API_KEY")
+    if not key:
+        raise ValueError("GOOGLE_PLACES_API_KEY is not set in .env")
+
+    quota_key = f"google_places:{date.today().isoformat()}"
+    used = db.quota_get(conn, quota_key)
+    cap = settings.discovery.google_daily_cap
+    if used >= cap:
+        raise RuntimeError(f"Google Places daily cap reached ({used}/{cap})")
+
+    preset = presets.get(campaign.niche)
+    query_text = campaign.google_query.strip() or (
+        f"{preset.display if preset and preset.display else campaign.niche} in {campaign.region}"
+    )
+    payload: dict[str, Any] = {"textQuery": query_text, "pageSize": 20}
+    if preset and preset.google:
+        payload["includedType"] = preset.google[0]
+
+    own_client = http_client is None
+    client = http_client or httpx.Client(timeout=max(20.0, settings.crawl.timeout_seconds))
+    out: list[LeadInput] = []
+    page_token = ""
+    seen_tokens: set[str] = set()
+    try:
+        while True:
+            if used >= cap:
+                break
