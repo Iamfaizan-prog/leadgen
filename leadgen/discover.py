@@ -638,3 +638,75 @@ def ingest_leads(
     deduped = 0
     stamp = db.now_iso()
 
+    with db.transaction(conn):
+        for item in leads:
+            if imported >= cap:
+                break
+            if is_excluded_lead(item, campaign):
+                continue
+            existing = db.find_existing_lead(
+                conn,
+                campaign.id,
+                domain=item.domain,
+                phone_e164=item.phone_e164,
+                name=item.name,
+            )
+            if existing:
+                deduped += 1
+                updates: list[str] = []
+                vals: list[Any] = []
+                if not existing["website"] and item.website:
+                    updates.extend(["website=?", "domain=?"])
+                    vals.extend([item.website, item.domain])
+                if not existing["phone_e164"] and item.phone_e164:
+                    updates.append("phone_e164=?")
+                    vals.append(item.phone_e164)
+                if not existing["address"] and item.address:
+                    updates.append("address=?")
+                    vals.append(item.address)
+                if updates:
+                    updates.append("updated_at=?")
+                    vals.extend([stamp, existing["id"]])
+                    conn.execute(f"UPDATE leads SET {', '.join(updates)} WHERE id=?", vals)
+                seed_contacts: list[ContactItem] = []
+                if item.email:
+                    seed_contacts.append(ContactItem(kind="email", value=item.email, source_url=item.source))
+                if item.phone_e164:
+                    seed_contacts.append(ContactItem(kind="phone", value=item.phone_e164, source_url=item.source))
+                if seed_contacts:
+                    db.upsert_contacts(conn, existing["id"], seed_contacts, commit=False)
+                continue
+
+            cur = conn.execute(
+                """INSERT INTO leads(
+                     campaign_id, name, website, domain, phone_e164, address,
+                     source, source_id, stage, crawl_status, ai_status, created_at, updated_at
+                   ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    campaign.id,
+                    item.name,
+                    item.website,
+                    item.domain,
+                    item.phone_e164,
+                    item.address,
+                    item.source,
+                    item.source_id,
+                    "new",
+                    "pending",
+                    "pending",
+                    stamp,
+                    stamp,
+                ),
+            )
+            lead_id = int(cur.lastrowid)
+            seed_contacts = []
+            if item.email:
+                own = bool(item.domain and item.email.endswith("@" + item.domain))
+                seed_contacts.append(ContactItem(kind="email", value=item.email, source_url=item.source, own_domain=own))
+            if item.phone_e164:
+                seed_contacts.append(ContactItem(kind="phone", value=item.phone_e164, source_url=item.source))
+            if seed_contacts:
+                db.upsert_contacts(conn, lead_id, seed_contacts, commit=False)
+            imported += 1
+
+    return {"found": len(leads), "imported": imported, "deduped": deduped}
