@@ -37,3 +37,42 @@ def launch_chromium(pw: Any, *, headless: bool = True) -> Any:
                         except Exception:
                             continue
 
+        for channel in ("chrome", "msedge"):
+            try:
+                return pw.chromium.launch(headless=headless, channel=channel, args=args)
+            except Exception:
+                continue
+
+        for sys_path in (
+            "/usr/bin/google-chrome",
+            "/usr/bin/google-chrome-stable",
+            "/usr/bin/chromium",
+            "/usr/bin/chromium-browser",
+            "/snap/bin/chromium",
+            "/usr/bin/brave-browser",
+        ):
+            if Path(sys_path).exists():
+                try:
+                    return pw.chromium.launch(headless=headless, executable_path=sys_path, args=args)
+                except Exception:
+                    continue
+
+        raise RuntimeError(
+            "No Chrome/Chromium binary found. Run 'playwright install chromium' or install Google Chrome/Chromium. "
+            f"({primary_exc})"
+        ) from primary_exc
+
+
+def health(launch: bool = False) -> dict[str, str]:
+    if not is_available():
+        return {"state": "package_missing", "detail": "Playwright not installed (optional)."}
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            if launch:
+                browser = launch_chromium(pw, headless=True)
+                browser.close()
+        return {"state": "ready", "detail": "Playwright ready."}
+    except Exception as exc:
+        return {"state": "browser_missing", "detail": str(exc)}
+
