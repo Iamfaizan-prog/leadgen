@@ -76,3 +76,33 @@ def health(launch: bool = False) -> dict[str, str]:
     except Exception as exc:
         return {"state": "browser_missing", "detail": str(exc)}
 
+
+def render_page_sync(url: str, user_agent: str, settings: Settings) -> dict[str, Any] | None:
+    if not settings.crawl.playwright_enabled or not is_available():
+        return None
+    if urlparse(url).scheme not in {"http", "https"}:
+        return None
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw:
+        browser = launch_chromium(pw, headless=True)
+        try:
+            ctx = browser.new_context(user_agent=user_agent)
+            page = ctx.new_page()
+            started = time.perf_counter()
+            page.goto(url, wait_until="domcontentloaded", timeout=int(settings.crawl.timeout_seconds * 1000))
+            try:
+                page.wait_for_load_state("networkidle", timeout=4000)
+            except Exception:
+                pass
+            page.wait_for_timeout(800)
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            html = page.content()[: settings.crawl.max_body_bytes]
+            return {
+                "url": page.url,
+                "html": html,
+                "elapsed_ms": elapsed_ms,
+                "size_bytes": len(html.encode("utf-8", "ignore")),
+            }
+        finally:
+            browser.close()
