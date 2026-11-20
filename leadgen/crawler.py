@@ -114,3 +114,60 @@ def _registered_domain(host: str) -> str:
     return ".".join(parts[-2:])
 
 
+def _same_site(u1: str, u2: str) -> bool:
+    d1 = _registered_domain(urlparse(u1).netloc)
+    d2 = _registered_domain(urlparse(u2).netloc)
+    return bool(d1) and d1 == d2
+
+
+def business_user_agent(settings: Settings) -> str:
+    match = EMAIL_RE.search(settings.user_agent or "")
+    email = match.group(0) if match else "contact@localhost"
+    return f"Mozilla/5.0 (compatible; leadgen-local/0.2; +mailto:{email})"
+
+
+def _deobfuscate(text: str) -> str:
+    text = re.sub(r"\s*(?:\[at\]|\(at\))\s*", "@", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s*(?:\[dot\]|\(dot\))\s*", ".", text, flags=re.IGNORECASE)
+    text = re.sub(r"(?<=[A-Za-z0-9._%+\-])\s+at\s+(?=[A-Za-z0-9\-]+(?:\s+dot\s+|\s*\.))", "@", text, flags=re.IGNORECASE)
+    text = re.sub(r"(?<=[A-Za-z0-9\-])\s+dot\s+(?=[A-Za-z]{2,})", ".", text, flags=re.IGNORECASE)
+    return text
+
+
+def _is_junk_email(email: str, own_domain: bool = False) -> bool:
+    email = email.strip().strip(".,;:()<>\"'").lower()
+    if email.count("@") != 1 or ".." in email or "[" in email or "]" in email:
+        return True
+    local, domain = email.split("@", 1)
+    if not local or not domain or "." not in domain:
+        return True
+    if "protected" in domain or "sentry" in domain or "wixpress" in domain:
+        return True
+    if domain in JUNK_DOMAINS or any(domain.endswith("." + j) for j in JUNK_DOMAINS):
+        return True
+    if domain.endswith(IMAGE_SUFFIXES) or local.endswith(IMAGE_SUFFIXES):
+        return True
+    if not own_domain and local in JUNK_LOCALPARTS:
+        return True
+    return False
+
+
+def _clean_phone(raw: str) -> str:
+    raw = unquote(raw or "").strip()
+    has_plus = raw.startswith("+")
+    digits = re.sub(r"\D", "", raw)
+    if len(digits) < 7 or len(digits) > 15:
+        return ""
+    if not has_plus and len(digits) > 11:
+        return ""
+    if len(set(digits)) <= 2:
+        return ""
+    if len(digits) == 8 and digits[:2] in {"19", "20"}:
+        return ""
+    if len(digits) == 10 and digits[:1] in {"2", "3", "4", "5", "6", "7", "8", "9"}:
+        return "+1" + digits
+    if len(digits) == 11 and digits.startswith("1"):
+        return "+" + digits
+    return ("+" if has_plus else "") + digits
+
+
