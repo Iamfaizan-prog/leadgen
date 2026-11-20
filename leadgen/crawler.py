@@ -171,3 +171,63 @@ def _clean_phone(raw: str) -> str:
     return ("+" if has_plus else "") + digits
 
 
+def scrub_pii(text: str, forbidden: list[str]) -> str:
+    cleaned = EMAIL_RE.sub("[email]", text or "")
+    for val in forbidden:
+        v = (val or "").strip()
+        if len(v) >= 5:
+            cleaned = re.sub(re.escape(v), "[contact]", cleaned, flags=re.IGNORECASE)
+    return cleaned
+
+
+def _page_problem(resp: FetchResult) -> str:
+    if resp.error_code:
+        return resp.error_code
+    if resp.offsite:
+        return "redirected_offsite"
+    if resp.status in {401, 403, 429, 503}:
+        return str(resp.status)
+    if resp.status >= 400:
+        return "http_error"
+    ct = (resp.content_type or "").lower()
+    if ct and "html" not in ct and "xhtml" not in ct:
+        return "non_html_content_type"
+    if not (resp.text or "").strip():
+        return "empty_body"
+    soup = BeautifulSoup(resp.text, "html.parser")
+    scripts = len(soup.find_all("script"))
+    for tag in soup(["script", "style", "noscript"]):
+        tag.decompose()
+    visible = " ".join(soup.get_text(" ").split()).lower()
+    if resp.status in {403, 503} and any(p in visible for p in CHALLENGE_PATTERNS):
+        return "blocked_or_empty"
+    if len(visible) < 300 and any(p in visible for p in CAPTCHA_TEXT_PATTERNS):
+        return "blocked_or_empty"
+    if len(visible) < 160 and scripts >= 2:
+        return "js_shell"
+    if len(resp.text.encode("utf-8", "ignore")) < 400:
+        return "empty_body"
+    return ""
+
+
+def parse_single_page(
+    html: str,
+    page_url: str,
+    business_domain: str,
+    *,
+    is_homepage: bool = False,
+) -> dict[str, Any]:
+    soup = BeautifulSoup(html or "", "html.parser")
+    raw_lower = (html or "").lower()
+
+    cms = [name for name, markers in CMS_SIGNATURES.items() if any(m in raw_lower for m in markers)]
+    tools = [name for name, markers in TOOL_SIGNATURES.items() if any(m in raw_lower for m in markers)]
+
+    title = (soup.title.get_text(" ", strip=True) if soup.title else "")[:180]
+    meta_tag = soup.find("meta", attrs={"name": re.compile("^description$", re.I)})
+    meta_desc = (str(meta_tag.get("content", "")).strip() if meta_tag else "")[:260]
+    viewport = bool(soup.find("meta", attrs={"name": re.compile("^viewport$", re.I)}))
+    fixed_width = bool(FIXED_WIDTH_RE.search(html or "")) or bool(
+        soup.find("table", attrs={"width": re.compile(r"^(9\d\d|1\d{3})$")})
+    )
+
