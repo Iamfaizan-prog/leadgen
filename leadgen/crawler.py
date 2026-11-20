@@ -56,3 +56,61 @@ SOCIAL_IGNORE_MARKERS = (
 FORM_EMBED_HOSTS = (
     "typeform.com", "jotform.com", "docs.google.com/forms",
     "forms.hubspot.com", "tally.so", "formstack.com",
+)
+CMS_SIGNATURES = {
+    "WordPress": ("wp-content/", "wp-includes/", "wp-json"),
+    "Webflow": ("website-files.com", "webflow.js", "data-wf-site"),
+    "Shopify": ("cdn.shopify.com", "shopify.com"),
+    "Wix": ("wixstatic.com", "parastorage.com"),
+    "Squarespace": ("squarespace.com", "sqspcdn.com"),
+    "Next.js": ("_next/static/", "__next_data__"),
+}
+TOOL_SIGNATURES = {
+    "HubSpot": ("js.hs-scripts.com", "hsforms.net", "hubspot"),
+    "Calendly": ("calendly.com",),
+    "Acuity": ("acuityscheduling.com",),
+    "Setmore": ("setmore.com",),
+    "Fresha": ("fresha.com",),
+    "JaneApp": ("jane.app",),
+    "Vagaro": ("vagaro.com",),
+    "Tawk.to": ("tawk.to",),
+    "Crisp": ("crisp.chat",),
+    "Tidio": ("tidio",),
+    "Intercom": ("intercom",),
+    "Drift": ("drift.com", "js.driftt.com"),
+    "Stripe": ("js.stripe.com", "checkout.stripe.com"),
+    "GoogleAnalytics": ("googletagmanager.com", "google-analytics.com", "gtag("),
+}
+PORTAL_WORDS = ("client portal", "customer portal", "patient portal", "client login", "tax portal", "login", "sign in", "portal")
+CAREER_WORDS = ("career", "careers", "jobs", "join our team", "we're hiring", "hiring")
+PRICING_WORDS = ("pricing", "plans", "packages", "rates", "fees", "get a quote", "request a quote")
+TWO_LEVEL_SUFFIXES = {
+    "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.nz", "co.za", "com.br",
+}
+CHALLENGE_PATTERNS = ("just a moment", "checking your browser", "attention required", "cf-chl", "unusual traffic")
+CAPTCHA_TEXT_PATTERNS = ("captcha", "enable javascript", "enable js", "are you a robot")
+
+
+@dataclass
+class FetchResult:
+    url: str
+    status: int
+    text: str = ""
+    content_type: str = ""
+    elapsed_ms: int = 0
+    size_bytes: int = 0
+    ssl_valid: bool = True
+    offsite: bool = False
+    error_code: str = ""
+
+
+def _registered_domain(host: str) -> str:
+    host = (host or "").lower().split(":", 1)[0].removeprefix("www.")
+    parts = [p for p in host.split(".") if p]
+    if len(parts) <= 2:
+        return host
+    if ".".join(parts[-2:]) in TWO_LEVEL_SUFFIXES:
+        return ".".join(parts[-3:])
+    return ".".join(parts[-2:])
+
+
