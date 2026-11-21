@@ -346,3 +346,70 @@ def parse_single_page(
     clean_body = " ".join(soup.get_text(" ").split())
     body_for_copy = clean_body if len(clean_body) >= 200 else raw_visible
 
+    next_links: list[str] = []
+    seen_next: set[str] = set()
+    parsed_page = urlparse(page_url)
+    if is_homepage and parsed_page.path not in {"", "/"}:
+        root_home = f"{parsed_page.scheme}://{parsed_page.netloc}"
+        seen_next.add(root_home)
+        next_links.append(root_home)
+    for link in candidate_contact[:1] + candidate_about[:2]:
+        if link not in seen_next:
+            seen_next.add(link)
+            next_links.append(link)
+
+    return {
+        "contacts": contacts,
+        "cms": cms,
+        "tools": tools,
+        "has_form": has_form,
+        "has_booking": has_booking,
+        "has_chat": any(t in {"Tawk.to", "Crisp", "Tidio", "Intercom", "Drift"} for t in tools),
+        "has_portal": has_portal,
+        "has_careers": has_careers,
+        "has_pricing": has_pricing,
+        "pdf_count": pdf_count,
+        "mobile_friendly": viewport and not fixed_width,
+        "click_to_call": click_to_call,
+        "title": title,
+        "meta_desc": meta_desc,
+        "headings": headings,
+        "full_text": raw_visible,
+        "excerpt": body_for_copy[:1500],
+        "next_links": next_links,
+    }
+
+
+def _dedupe_contacts(items: list[ContactItem]) -> list[ContactItem]:
+    seen: set[tuple[str, str]] = set()
+    out: list[ContactItem] = []
+    for c in sorted(items, key=lambda x: (not x.own_domain, x.kind, -len(x.value), x.value)):
+        if c.kind == "email":
+            norm = c.value.lower()
+        elif c.kind == "phone":
+            norm = re.sub(r"\D", "", c.value)[-10:]
+        else:
+            norm = c.value
+        key = (c.kind, norm)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(c)
+    return out
+
+
+class AsyncCrawler:
+    def __init__(
+        self,
+        settings: Settings,
+        cache_conn: Any,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self.settings = settings
+        self.cache_conn = cache_conn
+        self.transport = transport
+        self._host_locks: dict[str, asyncio.Lock] = {}
+        self._last_hit: dict[str, float] = {}
+        self._robots: dict[str, RobotFileParser | None] = {}
+
