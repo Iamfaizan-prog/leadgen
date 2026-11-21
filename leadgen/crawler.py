@@ -231,3 +231,64 @@ def parse_single_page(
         soup.find("table", attrs={"width": re.compile(r"^(9\d\d|1\d{3})$")})
     )
 
+    contacts: list[ContactItem] = []
+    seen_socials: set[str] = set()
+    candidate_contact: list[str] = []
+    candidate_about: list[str] = []
+    has_form = False
+    has_booking = False
+    has_portal = False
+    has_careers = False
+    has_pricing = False
+    click_to_call = False
+    pdf_count = 0
+
+    for form in soup.find_all("form"):
+        inputs = form.find_all(["input", "textarea", "select"])
+        sig = " ".join(
+            " ".join(str(el.get(a, "")) for a in ("type", "name", "id", "placeholder"))
+            for el in inputs
+        ).lower()
+        desc = " ".join(str(form.get(a, "")) for a in ("action", "id", "class", "name")).lower()
+        if bool(form.find("textarea")) or "message" in sig or any(w in desc for w in ("contact", "enquir", "inquir", "quote")):
+            has_form = True
+            contacts.append(ContactItem(kind="form", value=page_url, source_url=page_url, own_domain=True))
+            break
+
+    for frame in soup.find_all(["iframe", "script"], src=True):
+        src = str(frame.get("src", ""))
+        src_low = src.lower()
+        if any(h in src_low for h in FORM_EMBED_HOSTS):
+            has_form = True
+            contacts.append(ContactItem(kind="form", value=src[:250], source_url=page_url, own_domain=False))
+        if any(m in src_low for m in ("calendly.com", "acuityscheduling.com", "setmore.com", "fresha.com", "jane.app")):
+            has_booking = True
+
+    for anchor in soup.find_all("a", href=True):
+        href = str(anchor["href"]).strip()
+        href_low = href.lower()
+        anchor_text = anchor.get_text(" ", strip=True).lower()
+        combined = f"{anchor_text} {href_low}"
+
+        if href_low.startswith("mailto:"):
+            for email in EMAIL_RE.findall(_deobfuscate(href)):
+                em = email.lower()
+                own = bool(business_domain and (em.endswith("@" + business_domain) or em.endswith("." + business_domain)))
+                if not _is_junk_email(em, own_domain=own):
+                    contacts.append(ContactItem(kind="email", value=em, source_url=page_url, own_domain=own))
+            continue
+
+        if href_low.startswith("tel:"):
+            click_to_call = True
+            ph = _clean_phone(href[4:])
+            if ph:
+                contacts.append(ContactItem(kind="phone", value=ph, source_url=page_url))
+            continue
+
+        if href_low.startswith(("#", "javascript:")):
+            continue
+
+        full_url = urljoin(page_url, href).split("#")[0]
+        parsed_link = urlparse(full_url)
+        host = parsed_link.netloc.lower().removeprefix("www.")
+
