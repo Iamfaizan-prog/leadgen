@@ -292,3 +292,57 @@ def parse_single_page(
         parsed_link = urlparse(full_url)
         host = parsed_link.netloc.lower().removeprefix("www.")
 
+        if ".pdf" in parsed_link.path.lower():
+            pdf_count += 1
+        if any(host == s or host.endswith("." + s) for s in SOCIAL_HOSTS):
+            if not any(m in full_url.lower() for m in SOCIAL_IGNORE_MARKERS) and full_url not in seen_socials:
+                seen_socials.add(full_url)
+                contacts.append(ContactItem(kind="social", value=full_url, source_url=page_url))
+        if any(w in combined for w in ("calendly.com", "acuity", "setmore", "fresha", "/book", "/booking", "/appointments")):
+            has_booking = True
+        if any(w in combined for w in PORTAL_WORDS):
+            has_portal = True
+        if any(w in combined for w in CAREER_WORDS):
+            has_careers = True
+        if any(w in combined for w in PRICING_WORDS):
+            has_pricing = True
+
+        if is_homepage and business_domain and (host == business_domain or host.endswith("." + business_domain)):
+            clean_link = full_url.rstrip("/")
+            if clean_link and clean_link != page_url.rstrip("/"):
+                if any(w in combined for w in ("contact", "enquir", "inquir", "get-in-touch", "get in touch")):
+                    candidate_contact.append(clean_link)
+                elif any(w in combined for w in ("about", "service", "solutions", "team")):
+                    candidate_about.append(clean_link)
+
+    headings = [
+        h.get_text(" ", strip=True)[:120]
+        for h in soup.find_all(["h1", "h2"])[:8]
+        if h.get_text(strip=True)
+    ]
+
+    for tag in soup(["script", "style", "noscript", "svg"]):
+        tag.decompose()
+    raw_visible = " ".join(soup.get_text(" ").split())
+
+    for email in EMAIL_RE.findall(_deobfuscate(raw_visible)):
+        em = email.strip(".,;:()<>\"'").lower()
+        own = bool(business_domain and (em.endswith("@" + business_domain) or em.endswith("." + business_domain)))
+        if not _is_junk_email(em, own_domain=own):
+            contacts.append(ContactItem(kind="email", value=em, source_url=page_url, own_domain=own))
+
+    for match in PHONE_RE.findall(raw_visible):
+        ph = _clean_phone(match)
+        if ph:
+            contacts.append(ContactItem(kind="phone", value=ph, source_url=page_url))
+
+    if BOOKING_TEXT_RE.search(raw_visible):
+        has_booking = True
+    if any(w in raw_visible.lower() for w in CAREER_WORDS):
+        has_careers = True
+
+    for tag in soup(["nav", "footer"]):
+        tag.decompose()
+    clean_body = " ".join(soup.get_text(" ").split())
+    body_for_copy = clean_body if len(clean_body) >= 200 else raw_visible
+
