@@ -642,3 +642,57 @@ async def crawl_campaign_async(
                     pages_html.append((sub.url, sub.text))
                     parsed_pages.append(parse_single_page(sub.text, sub.url, domain, is_homepage=False))
 
+            all_contacts = existing_contacts + [c for p in parsed_pages for c in p["contacts"]]
+            deduped_contacts = _dedupe_contacts(all_contacts)
+
+            cms = sorted({c for p in parsed_pages for c in p["cms"]})
+            tools = sorted({t for p in parsed_pages for t in p["tools"]})
+            headings = []
+            for p in parsed_pages:
+                headings.extend(p["headings"])
+            headings = list(dict.fromkeys(headings))[:10]
+
+            all_page_text = " ".join(p["full_text"] for p in parsed_pages).lower()
+            kw_hits = [kw for kw in target_kws if kw in all_page_text]
+
+            combined_text = "\n".join(
+                [
+                    f"Title: {parsed_home['title']}" if parsed_home["title"] else "",
+                    f"Meta: {parsed_home['meta_desc']}" if parsed_home["meta_desc"] else "",
+                    ("Headings: " + " | ".join(headings)) if headings else "",
+                    "Copy: " + " ".join(p["excerpt"] for p in parsed_pages)[:1600],
+                ]
+            ).strip()
+            forbidden = [c.value for c in deduped_contacts if c.kind in {"email", "phone"}]
+            distilled = scrub_pii(combined_text, forbidden)[:2200]
+
+            page_kb = max(1, int(home.size_bytes / 1024)) if home.size_bytes else 1
+            signals = SiteSignals(
+                pages_checked=[u for u, _ in pages_html],
+                cms=cms,
+                tools=tools,
+                has_contact_form=any(p["has_form"] for p in parsed_pages),
+                has_booking=any(p["has_booking"] for p in parsed_pages),
+                has_chat=any(p["has_chat"] for p in parsed_pages),
+                has_client_portal=any(p["has_portal"] for p in parsed_pages),
+                has_careers_page=any(p["has_careers"] for p in parsed_pages),
+                has_pricing_page=any(p["has_pricing"] for p in parsed_pages),
+                pdf_count=sum(p["pdf_count"] for p in parsed_pages),
+                mobile_friendly=parsed_home["mobile_friendly"],
+                click_to_call=any(p["click_to_call"] for p in parsed_pages),
+                ssl_valid=home.ssl_valid,
+                load_ms=home.elapsed_ms,
+                page_kb=page_kb,
+                slow_load=(home.elapsed_ms > settings.crawl.slow_load_ms or page_kb > 1500),
+                rendered=rendered,
+                keyword_hits=kw_hits,
+            )
+            return {
+                "lead": lead,
+                "crawl_status": "ok",
+                "crawl_reason": "",
+                "signals": signals,
+                "distilled_text": distilled,
+                "contacts": deduped_contacts,
+            }
+
