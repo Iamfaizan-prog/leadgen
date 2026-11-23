@@ -579,3 +579,66 @@ async def crawl_campaign_async(
     target_kws = [k.lower() for k in config.effective_target_signals(campaign, presets)]
     outcomes: Counter[str] = Counter()
 
+    async def process_one(client: httpx.AsyncClient, lead: dict[str, Any]) -> dict[str, Any]:
+        async with sem:
+            existing_contacts = existing_by_lead.get(lead["id"], [])
+            website = lead.get("website") or ""
+            domain = lead.get("domain") or (_registered_domain(urlparse(website).netloc) if website else "")
+            if not website:
+                outcomes["no_website"] += 1
+                return {
+                    "lead": lead,
+                    "crawl_status": "no_website",
+                    "crawl_reason": "No website",
+                    "signals": SiteSignals(),
+                    "distilled_text": "",
+                    "contacts": existing_contacts,
+                }
+
+            home = await crawler.fetch(client, website)
+            problem = _page_problem(home)
+            rendered = False
+            pages_html: list[tuple[str, str]] = []
+
+            if problem == "js_shell" and settings.crawl.playwright_enabled:
+                try:
+                    rendered_data = await asyncio.to_thread(
+                        playwright_fallback.render_page_sync, website, business_user_agent(settings), settings
+                    )
+                    if rendered_data and rendered_data.get("html"):
+                        home = FetchResult(
+                            url=rendered_data["url"],
+                            status=200,
+                            text=rendered_data["html"],
+                            content_type="text/html",
+                            elapsed_ms=rendered_data["elapsed_ms"],
+                            size_bytes=rendered_data["size_bytes"],
+                            ssl_valid=home.ssl_valid,
+                        )
+                        problem = _page_problem(home)
+                        rendered = True
+                except Exception as exc:
+                    log.debug("Playwright fallback failed for %s: %s", website, exc)
+
+            if problem:
+                outcomes[problem] += 1
+                return {
+                    "lead": lead,
+                    "crawl_status": problem,
+                    "crawl_reason": problem,
+                    "signals": SiteSignals(ssl_valid=home.ssl_valid, load_ms=home.elapsed_ms),
+                    "distilled_text": "",
+                    "contacts": existing_contacts,
+                }
+
+            outcomes["ok"] += 1
+            pages_html.append((home.url, home.text))
+            parsed_home = parse_single_page(home.text, home.url, domain, is_homepage=True)
+            parsed_pages = [parsed_home]
+
+            for link in parsed_home["next_links"][: max(0, settings.crawl.max_pages_per_site - 1)]:
+                sub = await crawler.fetch(client, link)
+                if not _page_problem(sub):
+                    pages_html.append((sub.url, sub.text))
+                    parsed_pages.append(parse_single_page(sub.text, sub.url, domain, is_homepage=False))
+
