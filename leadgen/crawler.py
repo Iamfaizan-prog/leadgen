@@ -467,3 +467,54 @@ class AsyncCrawler:
                     else:
                         self._robots[host] = None
 
+            parser = self._robots[host]
+            if parser is None:
+                return True, ""
+            allowed = parser.can_fetch(business_user_agent(self.settings), url)
+            return (True, "") if allowed else (False, "robots_disallowed")
+
+    async def fetch(self, client: httpx.AsyncClient, url: str) -> FetchResult:
+        if config.user_agent_is_placeholder(self.settings.user_agent):
+            return FetchResult(url=url, status=0, error_code="network_disabled")
+
+        allowed, robot_err = await self._can_fetch(client, url)
+        if not allowed:
+            return FetchResult(url=url, status=0, error_code=robot_err)
+
+        cache_key = "get:" + hashlib.sha256(url.encode()).hexdigest()
+        cached = db.http_cache_get(self.cache_conn, cache_key, self.settings.crawl.cache_ttl_days)
+        if cached:
+            return FetchResult(**cached)
+
+        host = urlparse(url).netloc.lower()
+        headers = {
+            "User-Agent": business_user_agent(self.settings),
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+        }
+        ssl_valid = True
+        started = time.monotonic()
+        try:
+            await self._pace(host)
+            resp = await client.get(url, headers=headers, timeout=self.settings.crawl.timeout_seconds, follow_redirects=True)
+        except httpx.TooManyRedirects:
+            return FetchResult(url=url, status=0, error_code="redirect_loop")
+        except httpx.TimeoutException:
+            return FetchResult(url=url, status=0, error_code="timeout")
+        except (httpx.ConnectError, httpx.RequestError) as exc:
+            msg = str(exc).lower()
+            if isinstance(getattr(exc, "__cause__", None), socket.gaierror) or "name or service not known" in msg or "getaddrinfo" in msg:
+                return FetchResult(url=url, status=0, error_code="dns_error")
+            if isinstance(getattr(exc, "__cause__", None), ssl.SSLError) or "ssl" in msg or "certificate" in msg:
+                if url.startswith("https://"):
+                    try:
+                        http_url = "http://" + url[len("https://"):]
+                        resp = await client.get(http_url, headers=headers, timeout=self.settings.crawl.timeout_seconds, follow_redirects=True)
+                        ssl_valid = False
+                    except Exception:
+                        return FetchResult(url=url, status=0, error_code="ssl_error")
+                else:
+                    return FetchResult(url=url, status=0, error_code="ssl_error")
+            else:
+                return FetchResult(url=url, status=0, error_code="timeout")
+
