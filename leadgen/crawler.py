@@ -413,3 +413,57 @@ class AsyncCrawler:
         self._last_hit: dict[str, float] = {}
         self._robots: dict[str, RobotFileParser | None] = {}
 
+    def _host_lock(self, host: str) -> asyncio.Lock:
+        if host not in self._host_locks:
+            self._host_locks[host] = asyncio.Lock()
+        return self._host_locks[host]
+
+    async def _pace_unlocked(self, host: str) -> None:
+        delay = max(0.0, float(self.settings.crawl.min_delay_per_host))
+        last = self._last_hit.get(host)
+        now = time.monotonic()
+        if last is not None and (now - last) < delay:
+            await asyncio.sleep(delay - (now - last))
+        self._last_hit[host] = time.monotonic()
+
+    async def _pace(self, host: str) -> None:
+        async with self._host_lock(host):
+            await self._pace_unlocked(host)
+
+    async def _can_fetch(self, client: httpx.AsyncClient, url: str) -> tuple[bool, str]:
+        parsed = urlparse(url)
+        host = parsed.netloc.lower()
+        async with self._host_lock(host):
+            if host not in self._robots:
+                robots_url = f"{parsed.scheme}://{host}/robots.txt"
+                cache_key = "robots:" + hashlib.sha256(robots_url.encode()).hexdigest()
+                cached = db.http_cache_get(
+                    self.cache_conn, cache_key, max(1, self.settings.crawl.robots_ttl_hours) / 24.0
+                )
+                if cached is None:
+                    try:
+                        await self._pace_unlocked(host)
+                        r = await client.get(
+                            robots_url,
+                            headers={"User-Agent": business_user_agent(self.settings)},
+                            timeout=self.settings.crawl.robots_timeout_seconds,
+                            follow_redirects=True,
+                        )
+                        cached = {"status": r.status_code, "text": r.text[:100_000]}
+                        if r.status_code in {200, 404, 410}:
+                            db.http_cache_set(self.cache_conn, cache_key, cached)
+                    except Exception:
+                        self._robots[host] = None
+                        cached = None
+
+                if cached is None:
+                    self._robots[host] = None
+                else:
+                    status = int(cached["status"])
+                    if 200 <= status < 300:
+                        rp = RobotFileParser()
+                        rp.parse((cached["text"] or "").splitlines())
+                        self._robots[host] = rp
+                    else:
+                        self._robots[host] = None
+
