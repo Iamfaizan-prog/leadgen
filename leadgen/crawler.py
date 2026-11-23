@@ -518,3 +518,64 @@ class AsyncCrawler:
             else:
                 return FetchResult(url=url, status=0, error_code="timeout")
 
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        final_url = str(resp.url)
+        offsite = not _same_site(url, final_url)
+        text = (resp.text or "")[: self.settings.crawl.max_body_bytes]
+        size_bytes = len(resp.content or text.encode("utf-8", "ignore"))
+        result = FetchResult(
+            url=final_url,
+            status=resp.status_code,
+            text=text,
+            content_type=resp.headers.get("content-type", ""),
+            elapsed_ms=elapsed_ms,
+            size_bytes=size_bytes,
+            ssl_valid=ssl_valid,
+            offsite=offsite,
+        )
+        if not offsite and 200 <= resp.status_code < 300 and text:
+            db.http_cache_set(
+                self.cache_conn,
+                cache_key,
+                {
+                    "url": result.url,
+                    "status": result.status,
+                    "text": result.text,
+                    "content_type": result.content_type,
+                    "elapsed_ms": result.elapsed_ms,
+                    "size_bytes": result.size_bytes,
+                    "ssl_valid": result.ssl_valid,
+                    "offsite": False,
+                    "error_code": "",
+                },
+            )
+        return result
+
+
+async def crawl_campaign_async(
+    conn: Any,
+    cache_conn: Any,
+    campaign: Campaign,
+    settings: Settings,
+    presets: dict[str, Preset],
+    *,
+    retry_failed: bool = False,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> dict[str, Any]:
+    leads = db.list_leads_to_crawl(conn, campaign.id, retry_failed=retry_failed)
+    if not leads:
+        return {"processed": 0, "passed": 0, "excluded": 0, "outcomes": {}}
+
+    existing_by_lead = {
+        lead["id"]: [
+            ContactItem(kind=c["kind"], value=c["value"], source_url=c["source_url"], own_domain=bool(c["own_domain"]))
+            for c in db.get_contacts(conn, lead["id"])
+        ]
+        for lead in leads
+    }
+
+    crawler = AsyncCrawler(settings, cache_conn, transport=transport)
+    sem = asyncio.Semaphore(max(1, settings.crawl.concurrency))
+    target_kws = [k.lower() for k in config.effective_target_signals(campaign, presets)]
+    outcomes: Counter[str] = Counter()
+
