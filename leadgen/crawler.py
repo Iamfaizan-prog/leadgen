@@ -696,3 +696,64 @@ async def crawl_campaign_async(
                 "contacts": deduped_contacts,
             }
 
+    client_kwargs: dict[str, Any] = {
+        "max_redirects": settings.crawl.max_redirects,
+        "limits": httpx.Limits(max_connections=max(10, settings.crawl.concurrency * 2)),
+    }
+    if transport is not None:
+        client_kwargs["transport"] = transport
+
+    async with httpx.AsyncClient(**client_kwargs) as client:
+        results_buffer = await asyncio.gather(*(process_one(client, lead) for lead in leads))
+
+    passed = 0
+    excluded = 0
+    with db.transaction(conn):
+        for res in results_buffer:
+            lead = res["lead"]
+            contacts: list[ContactItem] = res["contacts"]
+            signals: SiteSignals = res["signals"]
+            emails = [c for c in contacts if c.kind == "email"]
+            phones = [c for c in contacts if c.kind == "phone"]
+            forms = [c for c in contacts if c.kind == "form"]
+            gate = bool(emails or phones or forms)
+
+            if not gate:
+                excluded += 1
+                stage = "excluded"
+                excluded_reason = "no_contact" if res["crawl_status"] in {"ok", "no_website"} else f"crawl:{res['crawl_status']}"
+                base_score, breakdown = 0, {"reachability": 0, "signals": 0, "intent": 0, "completeness": 0}
+            else:
+                passed += 1
+                stage = "crawled" if lead["stage"] == "new" else lead["stage"]
+                excluded_reason = ""
+                contact_info = {
+                    "has_email": bool(emails),
+                    "has_phone": bool(phones),
+                    "has_form": bool(forms),
+                    "own_domain_email": any(c.own_domain for c in emails),
+                }
+                base_score, breakdown = score.compute_base_score(lead, contact_info, signals)
+
+            db.save_crawl_result(
+                conn,
+                lead["id"],
+                crawl_status=res["crawl_status"],
+                crawl_reason=res["crawl_reason"],
+                stage=stage,
+                excluded_reason=excluded_reason,
+                base_score=base_score,
+                total_score=base_score,
+                breakdown=breakdown,
+                signals=signals.model_dump(mode="json"),
+                distilled_text=res["distilled_text"],
+                contacts=contacts,
+                commit=False,
+            )
+
+    return {
+        "processed": len(leads),
+        "passed": passed,
+        "excluded": excluded,
+        "outcomes": dict(outcomes),
+    }
