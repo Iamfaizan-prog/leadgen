@@ -59,3 +59,31 @@ def compute_base_score(
         comp += 15
     comp = _clamp(comp)
 
+    base = _clamp(reach * 0.35 + sig_pts * 0.25 + intent * 0.25 + comp * 0.15)
+    return base, {
+        "reachability": reach,
+        "signals": sig_pts,
+        "intent": intent,
+        "completeness": comp,
+    }
+
+
+def compute_total_score(
+    base_score: int,
+    base_breakdown: dict[str, int],
+    fit_verdict: FitVerdict | str,
+    pain_angles_count: int = 0,
+) -> tuple[int, dict[str, int]]:
+    """Stage B: Blend deterministic base_score with AI fit verdict (API or Chatbot Bridge)."""
+    verdict = fit_verdict.value if isinstance(fit_verdict, FitVerdict) else str(fit_verdict).lower()
+    ai_map = {
+        "strong": 92,
+        "moderate": 65,
+        "weak": 25,
+        "unknown": 40,
+    }
+    ai_fit = _clamp(ai_map.get(verdict, 40) + min(pain_angles_count * 4, 8))
+    total = _clamp(base_score * 0.60 + ai_fit * 0.40)
+    breakdown = dict(base_breakdown)
+    breakdown["ai_fit"] = ai_fit
+    return total, breakdown
