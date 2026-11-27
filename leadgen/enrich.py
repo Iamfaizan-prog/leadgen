@@ -47,3 +47,69 @@ def provider_available(name: str, settings: Settings) -> tuple[bool, str]:
     return False, f"Unknown provider '{name}'"
 
 
+def build_single_lead_prompt(
+    lead: dict[str, Any],
+    campaign: Campaign,
+    presets: dict[str, Preset],
+    contact_summary: dict[str, Any],
+) -> str:
+    signals = SiteSignals(**(lead.get("signals") or {}))
+    targets = config.effective_target_signals(campaign, presets)
+    payload = {
+        "lead_id": lead["id"],
+        "business_name": lead["name"],
+        "domain": lead.get("domain", ""),
+        "address": lead.get("address", ""),
+        "contacts_present": {
+            "email": bool(contact_summary.get("has_email")),
+            "phone": bool(contact_summary.get("has_phone")),
+            "form": bool(contact_summary.get("has_form")),
+        },
+        "site_signals": {
+            "cms": signals.cms,
+            "tools": signals.tools,
+            "has_client_portal": signals.has_client_portal,
+            "has_careers_page": signals.has_careers_page,
+            "pdf_count": signals.pdf_count,
+            "keyword_hits": signals.keyword_hits,
+        },
+        "site_text": lead.get("distilled_text", "")[:1800],
+    }
+    return (
+        "You are a concise B2B research analyst. Base your answer ONLY on the evidence below; never invent facts or metrics.\n\n"
+        f"OFFER BEING PITCHED: {campaign.offer or campaign.niche}\n"
+        f"TARGET SIGNALS: {', '.join(targets) or 'General fit'}\n\n"
+        f"LEAD EVIDENCE:\n{json.dumps(payload, ensure_ascii=False, indent=2)}\n\n"
+        "Return ONLY one JSON object (no markdown commentary) with these exact keys:\n"
+        '{"lead_id": ' + str(lead["id"]) + ', "fit_verdict": "strong|moderate|weak", '
+        '"summary": "1-2 sentences on what this business does", '
+        '"pain_angles": ["specific concrete observation 1", "observation 2"], '
+        '"email_hook": "1 personalized opening sentence grounded in the site evidence", '
+        '"call_opener": "15-second cold-call opening line", '
+        '"outreach_draft": "Short 3-4 sentence plain-text email body without any signature or fabricated numbers"}'
+    )
+
+
+# ------------------------------------------------------------------ Chatbot Bridge (Copy-Out / Paste-Back)
+def build_prompt_bundles(
+    conn: Any,
+    campaign: Campaign,
+    presets: dict[str, Preset],
+    *,
+    limit: int = 30,
+    batch_size: int = 10,
+    max_chars: int = 11000,
+    require_site_text: bool = True,
+    lead_ids: list[int] | None = None,
+) -> list[dict[str, Any]]:
+    """Create copy-pasteable batch prompts sized to fit any web chatbot comfortably."""
+    if lead_ids:
+        leads, _ = db.query_leads(conn, campaign.id, stage="all", ids=lead_ids, limit=len(lead_ids))
+    else:
+        leads = db.list_leads_for_enrichment(
+            conn, campaign.id, limit=limit, include_already_enriched=False, require_site_text=require_site_text
+        )
+    if not leads:
+        return []
+    targets = config.effective_target_signals(campaign, presets)
+
