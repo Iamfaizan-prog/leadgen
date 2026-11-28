@@ -162,3 +162,59 @@ def build_prompt_bundles(
             current_ids = []
             current_len = len(header)
 
+        current_blocks.append(block)
+        current_ids.append(int(lead["id"]))
+        current_len += len(block)
+
+    if current_blocks:
+        bundles.append({
+            "index": len(bundles) + 1,
+            "lead_ids": list(current_ids),
+            "count": len(current_ids),
+            "text": header + "\n".join(current_blocks),
+        })
+    return bundles
+
+
+def _extract_json_candidates(raw: str) -> Any:
+    text = (raw or "").strip()
+    if not text:
+        raise ValueError("Empty response")
+
+    fenced = re.findall(r"```(?:json)?\s*([\s\S]*?)```", text, flags=re.IGNORECASE)
+    candidates = [f.strip() for f in fenced if f.strip()] if fenced else [text]
+
+    for cand in candidates:
+        cleaned = re.sub(r",\s*([}\]])", r"\1", cand)
+        try:
+            return json.loads(cleaned)
+        except json.JSONDecodeError:
+            pass
+        # Try slicing outermost [ ... ] or { ... }
+        for open_ch, close_ch in (("[", "]"), ("{", "}")):
+            s = cleaned.find(open_ch)
+            e = cleaned.rfind(close_ch)
+            if s != -1 and e > s:
+                sliced = re.sub(r",\s*([}\]])", r"\1", cleaned[s : e + 1])
+                try:
+                    return json.loads(sliced)
+                except json.JSONDecodeError:
+                    continue
+    raise ValueError("Could not locate valid JSON object or array in text")
+
+
+def parse_chatbot_output(raw_text: str) -> tuple[list[EnrichmentItem], list[str]]:
+    """Tolerantly parse pasted chatbot JSON (array or object) into validated items."""
+    parsed = _extract_json_candidates(raw_text)
+    if isinstance(parsed, dict):
+        if isinstance(parsed.get("leads"), list):
+            items_raw = parsed["leads"]
+        elif isinstance(parsed.get("results"), list):
+            items_raw = parsed["results"]
+        else:
+            items_raw = [parsed]
+    elif isinstance(parsed, list):
+        items_raw = parsed
+    else:
+        raise ValueError("Parsed JSON must be an object or array")
+
