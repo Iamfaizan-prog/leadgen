@@ -113,3 +113,52 @@ def build_prompt_bundles(
         return []
     targets = config.effective_target_signals(campaign, presets)
 
+    header = (
+        "Analyze each business below strictly from its extracted evidence (never invent numbers, clients, or claims).\n"
+        f"OFFER: {campaign.offer or campaign.niche}\n"
+        f"TARGET SIGNALS: {', '.join(targets) or 'General B2B fit'}\n\n"
+        "Return ONLY a single JSON array inside a ```json code block. Include one object per lead_id:\n"
+        "[\n"
+        '  {\n'
+        '    "lead_id": 123,\n'
+        '    "fit_verdict": "strong | moderate | weak",\n'
+        '    "summary": "What they actually do in 1-2 sentences",\n'
+        '    "pain_angles": ["specific observation from evidence"],\n'
+        '    "email_hook": "1 specific opening sentence referencing their site",\n'
+        '    "call_opener": "15-second cold-call opener",\n'
+        '    "outreach_draft": "Short 3-4 sentence plain-text email body (no footer/signature)"\n'
+        '  }\n'
+        "]\n\n"
+        "LEADS:\n"
+    )
+
+    bundles: list[dict[str, Any]] = []
+    current_blocks: list[str] = []
+    current_ids: list[int] = []
+    current_len = len(header)
+
+    for lead in leads:
+        sig = SiteSignals(**(lead.get("signals") or {}))
+        cs = db.contact_summary(conn, lead["id"])
+        channels = [k for k in ("email", "phone", "form") if cs.get(f"has_{k}")]
+        snippet = (lead.get("distilled_text") or "").replace("\n", " ").strip()[:800]
+        block = (
+            f"---\n"
+            f"lead_id: {lead['id']} | name: {lead['name']} | domain: {lead.get('domain') or 'none'} | "
+            f"base_score: {lead['base_score']} | channels: {','.join(channels)}\n"
+            f"cms: {','.join(sig.cms) or 'unknown'} | tools: {','.join(sig.tools) or 'none'} | "
+            f"portal={sig.has_client_portal} careers={sig.has_careers_page} pdfs={sig.pdf_count} "
+            f"hits={','.join(sig.keyword_hits) or 'none'}\n"
+            f"site_text: {snippet or '[no site copy extracted]'}\n"
+        )
+        if current_blocks and (len(current_blocks) >= batch_size or current_len + len(block) > max_chars):
+            bundles.append({
+                "index": len(bundles) + 1,
+                "lead_ids": list(current_ids),
+                "count": len(current_ids),
+                "text": header + "\n".join(current_blocks),
+            })
+            current_blocks = []
+            current_ids = []
+            current_len = len(header)
+
