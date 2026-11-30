@@ -269,3 +269,52 @@ def apply_manual_chatbot_import(
                 lead["id"],
                 provider="manual_chatbot",
                 model="pasted",
+                fit_verdict=item.fit_verdict.value,
+                summary=item.summary,
+                pain_angles=item.pain_angles,
+                email_hook=item.email_hook,
+                call_opener=item.call_opener,
+                raw_json=item.model_dump_json(),
+                ai_status="ok",
+                total_score=total,
+                breakdown=breakdown,
+                draft_text=draft,
+                commit=False,
+            )
+            applied += 1
+
+    return {"applied": applied, "missing_ids": missing_ids, "errors": errors}
+
+
+# ------------------------------------------------------------------ Automated Async API Caller (Groq primary)
+async def _call_provider(
+    client: httpx.AsyncClient,
+    provider: str,
+    model: str,
+    prompt: str,
+    settings: Settings,
+) -> str:
+    if provider in OPENAI_COMPAT_ENDPOINTS:
+        url, env_name = OPENAI_COMPAT_ENDPOINTS[provider]
+        key = config.api_key(env_name)
+        headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+        if provider == "openrouter":
+            headers.update({"HTTP-Referer": "http://localhost", "X-Title": "leadgen-local"})
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.2,
+            "max_tokens": settings.ai.max_tokens,
+            "response_format": {"type": "json_object"},
+        }
+        resp = await client.post(url, headers=headers, json=payload, timeout=60.0)
+        if resp.status_code in {401, 403}:
+            raise AIProviderError("auth_error", f"{provider} HTTP {resp.status_code}")
+        if resp.status_code == 429:
+            ra = float(resp.headers.get("retry-after", "5") or 5)
+            raise AIProviderError("rate_limited", f"{provider} rate limited", retry_after=min(ra, 30.0))
+        if resp.status_code >= 400:
+            raise AIProviderError("provider_down", f"{provider} HTTP {resp.status_code}: {resp.text[:200]}")
+        data = resp.json()
+        return ((data.get("choices") or [{}])[0].get("message") or {}).get("content", "")
+
