@@ -318,3 +318,58 @@ async def _call_provider(
         data = resp.json()
         return ((data.get("choices") or [{}])[0].get("message") or {}).get("content", "")
 
+    if provider == "gemini":
+        key = config.api_key("GEMINI_API_KEY")
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        resp = await client.post(
+            url,
+            headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+            json={
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"},
+            },
+            timeout=60.0,
+        )
+        if resp.status_code in {401, 403}:
+            raise AIProviderError("auth_error", f"gemini HTTP {resp.status_code}")
+        if resp.status_code == 429:
+            raise AIProviderError("rate_limited", "gemini rate limited", retry_after=5.0)
+        resp.raise_for_status()
+        parts = (((resp.json().get("candidates") or [{}])[0]).get("content") or {}).get("parts") or []
+        return "".join(str(p.get("text", "")) for p in parts)
+
+    if provider == "ollama":
+        url = settings.ai.ollama_url.rstrip("/") + "/api/chat"
+        resp = await client.post(
+            url,
+            json={
+                "model": model,
+                "messages": [{"role": "user", "content": prompt}],
+                "stream": False,
+                "format": "json",
+                "options": {"temperature": 0.2},
+            },
+            timeout=90.0,
+        )
+        resp.raise_for_status()
+        return (resp.json().get("message") or {}).get("content", "")
+
+    raise AIProviderError("unavailable", f"Unknown provider {provider}")
+
+
+async def enrich_campaign_async(
+    conn: Any,
+    cache_conn: Any,
+    campaign: Campaign,
+    settings: Settings,
+    presets: dict[str, Preset],
+    *,
+    max_calls: int | None = None,
+    limit: int = 100,
+    offline: bool = False,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> dict[str, Any]:
+    leads = db.list_leads_for_enrichment(conn, campaign.id, limit=limit)
+    if not leads:
+        return {"attempted": 0, "enriched": 0, "cache_hits": 0, "failed": 0, "notice": "No pending leads to enrich."}
+
