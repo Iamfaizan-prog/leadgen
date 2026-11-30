@@ -218,3 +218,54 @@ def parse_chatbot_output(raw_text: str) -> tuple[list[EnrichmentItem], list[str]
     else:
         raise ValueError("Parsed JSON must be an object or array")
 
+    valid: list[EnrichmentItem] = []
+    errors: list[str] = []
+    for idx, raw in enumerate(items_raw, start=1):
+        if not isinstance(raw, dict):
+            errors.append(f"Item #{idx}: not a JSON object")
+            continue
+        norm = dict(raw)
+        if "lead_id" not in norm and "id" in norm:
+            norm["lead_id"] = norm["id"]
+        if "fit_verdict" not in norm and "fit" in norm:
+            norm["fit_verdict"] = norm["fit"]
+        if "pain_angles" not in norm and "angles" in norm:
+            norm["pain_angles"] = norm["angles"]
+        try:
+            item = EnrichmentItem.model_validate(norm)
+            valid.append(item)
+        except ValidationError as exc:
+            errors.append(f"Item #{idx}: {exc}")
+    return valid, errors
+
+
+def apply_manual_chatbot_import(
+    conn: Any,
+    campaign: Campaign,
+    raw_text: str,
+) -> dict[str, Any]:
+    items, errors = parse_chatbot_output(raw_text)
+    applied = 0
+    missing_ids: list[int] = []
+
+    with db.transaction(conn):
+        for item in items:
+            if item.lead_id is None:
+                errors.append("Skipped an item missing lead_id")
+                continue
+            lead = db.get_lead(conn, int(item.lead_id))
+            if not lead or lead["campaign_id"] != campaign.id:
+                missing_ids.append(int(item.lead_id))
+                continue
+            total, breakdown = score.compute_total_score(
+                int(lead["base_score"]),
+                lead["score_breakdown"],
+                item.fit_verdict,
+                len(item.pain_angles),
+            )
+            draft = item.outreach_draft.strip() or outreach.fallback_draft(lead, campaign)
+            db.save_enrichment(
+                conn,
+                lead["id"],
+                provider="manual_chatbot",
+                model="pasted",
