@@ -428,3 +428,67 @@ async def enrich_campaign_async(
         cs = db.contact_summary(conn, lead["id"])
         prompt = build_single_lead_prompt(lead, campaign, presets, cs)
 
+        for prov, model in available:
+            if prov in disabled:
+                continue
+            cache_key = "ai:" + hashlib.sha256(f"{prov}:{model}\n{prompt}".encode()).hexdigest()
+            cached = db.ai_cache_get(cache_conn, cache_key)
+            if cached:
+                stats["cache_hits"] += 1
+                item = EnrichmentItem.model_validate(cached["item"])
+                return {"lead": lead, "provider": prov, "model": model, "item": item, "raw": cached["raw"], "status": "ok"}
+
+            async with sem:
+                if call_count >= budget:
+                    return {"lead": lead, "status": "needs_manual", "error": "AI call budget reached"}
+                async with pace_lock:
+                    gap = settings.ai.min_seconds_between_calls - (time.monotonic() - last_call[0])
+                    if gap > 0:
+                        await asyncio.sleep(gap)
+                    last_call[0] = time.monotonic()
+
+                try:
+                    call_count += 1
+                    stats["attempted"] += 1
+                    raw = await _call_provider(client, prov, model, prompt, settings)
+                except AIProviderError as exc:
+                    if exc.kind == "rate_limited":
+                        await asyncio.sleep(exc.retry_after or 2.0)
+                        try:
+                            if call_count >= budget:
+                                return {"lead": lead, "status": "needs_manual", "error": "Budget reached"}
+                            call_count += 1
+                            stats["attempted"] += 1
+                            raw = await _call_provider(client, prov, model, prompt, settings)
+                        except AIProviderError as exc2:
+                            if exc2.kind in {"auth_error", "rate_limited"}:
+                                disabled.add(prov)
+                            continue
+                    else:
+                        if exc.kind == "auth_error":
+                            disabled.add(prov)
+                        continue
+                except Exception as exc:
+                    log.warning("Provider %s error for lead %s: %s", prov, lead["id"], exc)
+                    continue
+
+                # Parse JSON + 1 repair attempt if malformed
+                try:
+                    items, _ = parse_chatbot_output(raw)
+                    if not items:
+                        raise ValueError("No enrichment item returned")
+                    item = items[0]
+                except Exception as parse_err:
+                    if call_count < budget:
+                        try:
+                            call_count += 1
+                            stats["attempted"] += 1
+                            repair = prompt + f"\n\nFix invalid JSON ({str(parse_err)[:200]}). Return ONLY valid JSON."
+                            raw = await _call_provider(client, prov, model, repair, settings)
+                            items, _ = parse_chatbot_output(raw)
+                            item = items[0]
+                        except Exception:
+                            continue
+                    else:
+                        continue
+
