@@ -373,3 +373,58 @@ async def enrich_campaign_async(
     if not leads:
         return {"attempted": 0, "enriched": 0, "cache_hits": 0, "failed": 0, "notice": "No pending leads to enrich."}
 
+    if offline or not settings.ai.provider_order:
+        # Ensure rule-based fallback drafts exist so leads are immediately usable offline
+        with db.transaction(conn):
+            for lead in leads:
+                db.save_draft(conn, lead["id"], outreach.fallback_draft(lead, campaign), edited=False, commit=False)
+                conn.execute("UPDATE leads SET ai_status='needs_manual' WHERE id=?", (lead["id"],))
+        return {
+            "attempted": 0,
+            "enriched": 0,
+            "cache_hits": 0,
+            "failed": 0,
+            "needs_manual": len(leads),
+            "notice": "Offline mode: rule-based drafts generated; use Chatbot Bridge to enrich manually.",
+        }
+
+    available: list[tuple[str, str]] = []
+    skip_reasons: list[str] = []
+    for name in settings.ai.provider_order:
+        ok, reason = provider_available(name, settings)
+        if ok:
+            available.append((name, settings.ai.models.get(name, "")))
+        else:
+            skip_reasons.append(f"{name}: {reason}")
+
+    if not available:
+        with db.transaction(conn):
+            for lead in leads:
+                db.save_draft(conn, lead["id"], outreach.fallback_draft(lead, campaign), edited=False, commit=False)
+                conn.execute("UPDATE leads SET ai_status='needs_manual' WHERE id=?", (lead["id"],))
+        return {
+            "attempted": 0,
+            "enriched": 0,
+            "cache_hits": 0,
+            "failed": 0,
+            "needs_manual": len(leads),
+            "notice": "No AI provider configured (" + "; ".join(skip_reasons) + "). Generated offline drafts; use Chatbot Bridge.",
+        }
+
+    budget = int(max_calls if max_calls is not None else campaign.max_ai_calls)
+    call_count = 0
+    disabled: set[str] = set()
+    sem = asyncio.Semaphore(max(1, settings.ai.concurrency))
+    pace_lock = asyncio.Lock()
+    last_call = [0.0]
+
+    stats = {"attempted": 0, "enriched": 0, "cache_hits": 0, "failed": 0, "needs_manual": 0}
+    client_kwargs: dict[str, Any] = {}
+    if transport is not None:
+        client_kwargs["transport"] = transport
+
+    async def enrich_one(client: httpx.AsyncClient, lead: dict[str, Any]) -> dict[str, Any]:
+        nonlocal call_count
+        cs = db.contact_summary(conn, lead["id"])
+        prompt = build_single_lead_prompt(lead, campaign, presets, cs)
+
