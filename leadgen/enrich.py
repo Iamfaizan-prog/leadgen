@@ -492,3 +492,51 @@ async def enrich_campaign_async(
                     else:
                         continue
 
+                db.ai_cache_set(cache_conn, cache_key, {"item": item.model_dump(mode="json"), "raw": raw})
+                return {"lead": lead, "provider": prov, "model": model, "item": item, "raw": raw, "status": "ok"}
+
+        return {"lead": lead, "status": "needs_manual", "error": "Providers unavailable or failed"}
+
+    async with httpx.AsyncClient(**client_kwargs) as client:
+        outcomes = await asyncio.gather(*(enrich_one(client, lead) for lead in leads))
+
+    with db.transaction(conn):
+        for res in outcomes:
+            lead = res["lead"]
+            if res["status"] == "ok":
+                item: EnrichmentItem = res["item"]
+                total, breakdown = score.compute_total_score(
+                    int(lead["base_score"]),
+                    lead["score_breakdown"],
+                    item.fit_verdict,
+                    len(item.pain_angles),
+                )
+                draft = item.outreach_draft.strip() or outreach.fallback_draft(lead, campaign)
+                db.save_enrichment(
+                    conn,
+                    lead["id"],
+                    provider=res["provider"],
+                    model=res["model"],
+                    fit_verdict=item.fit_verdict.value,
+                    summary=item.summary,
+                    pain_angles=item.pain_angles,
+                    email_hook=item.email_hook,
+                    call_opener=item.call_opener,
+                    raw_json=res["raw"],
+                    ai_status="ok",
+                    total_score=total,
+                    breakdown=breakdown,
+                    draft_text=draft,
+                    commit=False,
+                )
+                stats["enriched"] += 1
+            else:
+                stats["needs_manual"] += 1
+                stats["failed"] += 1
+                db.save_draft(conn, lead["id"], outreach.fallback_draft(lead, campaign), edited=False, commit=False)
+                conn.execute("UPDATE leads SET ai_status='needs_manual' WHERE id=?", (lead["id"],))
+
+    notice = ""
+    if disabled:
+        notice = f"Providers disabled mid-run ({', '.join(sorted(disabled))}); remaining leads queued for Chatbot Bridge."
+    return {**stats, "notice": notice}
