@@ -102,3 +102,45 @@ def fallback_draft(lead: dict[str, Any], campaign: Campaign, signals: dict[str, 
     if sig.has_careers_page:
         clues.append("actively hiring")
 
+    obs = f"I was looking at {site}" + (f" (noticed {', '.join(clues[:2])})" if clues else "") + "." if site else ""
+    offer = campaign.offer or f"workflow automation for {campaign.niche} teams"
+    return (
+        f"Hi {name} team,\n\n"
+        f"{obs}\n\n"
+        f"I build {offer.lower()} and thought this might save your team manual back-office work.\n\n"
+        "If it's relevant, happy to send over a quick breakdown — worth a brief look?"
+    ).strip()
+
+
+def export_leads_json(rows: list[dict[str, Any]], campaign: Campaign | None = None) -> str:
+    """Complete structured JSON dump of leads, signals, site copy, enrichments, and notes for AI tools."""
+    payload: list[dict[str, Any]] = []
+    for r in rows:
+        payload.append(
+            {
+                "lead_id": r["id"],
+                "name": r["name"],
+                "website": r.get("website") or "",
+                "domain": r.get("domain") or "",
+                "address": r.get("address") or "",
+                "source": r.get("source") or "",
+                "stage": r.get("stage") or "",
+                "flagged": bool(r.get("flagged")),
+                "tags": r.get("tags") or [],
+                "notes": r.get("notes") or "",
+                "scores": {
+                    "total": r.get("total_score", 0),
+                    "base": r.get("base_score", 0),
+                    "breakdown": r.get("score_breakdown") or {},
+                },
+                "contacts": {
+                    "emails": [x for x in (r.get("emails_csv") or "").split("; ") if x],
+                    "phones": [x for x in (r.get("phones_csv") or r.get("phone_e164") or "").split("; ") if x],
+                    "forms": [x for x in (r.get("forms_csv") or "").split("; ") if x],
+                    "socials": [x for x in (r.get("socials_csv") or "").split("; ") if x],
+                },
+                "crawl_status": r.get("crawl_status") or "",
+                "site_signals": r.get("signals") or {},
+                "site_copy": r.get("distilled_text") or "",
+                "ai_enrichment": {
+                    "provider": r.get("ai_provider") or "",
