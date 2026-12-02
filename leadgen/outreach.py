@@ -144,3 +144,44 @@ def export_leads_json(rows: list[dict[str, Any]], campaign: Campaign | None = No
                 "site_copy": r.get("distilled_text") or "",
                 "ai_enrichment": {
                     "provider": r.get("ai_provider") or "",
+                    "fit_verdict": r.get("fit_verdict") or "",
+                    "summary": r.get("summary") or "",
+                    "pain_angles": r.get("pain_angles") or [],
+                    "email_hook": r.get("email_hook") or "",
+                    "call_opener": r.get("call_opener") or "",
+                },
+                "draft": r.get("final_text") or r.get("draft_text") or "",
+            }
+        )
+    wrapper: Any = payload
+    if campaign is not None:
+        wrapper = {
+            "campaign_id": campaign.id,
+            "niche": campaign.niche,
+            "region": campaign.region,
+            "offer": campaign.offer,
+            "target_signals": campaign.target_signals,
+            "lead_count": len(payload),
+            "leads": payload,
+        }
+    return json.dumps(wrapper, ensure_ascii=False, indent=2)
+
+
+def export_leads_markdown(rows: list[dict[str, Any]], campaign: Campaign | None = None) -> str:
+    """Clean Markdown dossier ready to upload or paste into ChatGPT, Claude, Gemini, or NotebookLM."""
+    lines: list[str] = []
+    if campaign is not None:
+        lines.extend(
+            [
+                f"# Lead Export — {campaign.id}",
+                f"- **Niche:** {campaign.niche}",
+                f"- **Region:** {campaign.region}",
+                f"- **Offer:** {campaign.offer}",
+                f"- **Target Signals:** {', '.join(campaign.target_signals)}",
+                f"- **Total Exported:** {len(rows)}",
+                "",
+                "---",
+                "",
+            ]
+        )
+
