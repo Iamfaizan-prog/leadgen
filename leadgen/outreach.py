@@ -50,3 +50,55 @@ def extract_claims(text: str) -> list[str]:
             claims.append(s)
     return claims
 
+
+def apply_verified_claims(body: str, claims: Iterable[str], verified: Iterable[str]) -> tuple[str, list[str]]:
+    vset = {str(v).strip() for v in verified}
+    removed = [c for c in claims if c.strip() not in vset]
+    cleaned = body
+    for c in removed:
+        cleaned = cleaned.replace(c, "")
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    return cleaned, removed
+
+
+def prepare_for_approval(
+    campaign: Campaign,
+    draft_body: str,
+    settings: Settings,
+    verified_claims: Iterable[str] = (),
+    *,
+    require_postal_address: bool = True,
+) -> dict[str, Any]:
+    if require_postal_address and not (campaign.sender.postal_address or "").strip():
+        raise ValueError("Add sender.postal_address in campaign config before approving email outreach.")
+    claims = extract_claims(draft_body)
+    body, removed = apply_verified_claims(draft_body, claims, verified_claims)
+    if not body.strip():
+        raise ValueError("Draft has no body text remaining after stripping unverified claims.")
+    final_text = with_footer(body, campaign)
+    banned = banned_phrases_warnings(final_text, settings)
+    if banned:
+        raise ValueError("Banned phrases present: " + "; ".join(banned))
+    return {
+        "final_text": final_text,
+        "final_hash": hashlib.sha256(final_text.encode("utf-8")).hexdigest(),
+        "removed_claims": removed,
+    }
+
+
+def fallback_draft(lead: dict[str, Any], campaign: Campaign, signals: dict[str, Any] | None = None) -> str:
+    """Deterministic usable draft grounded in actual extracted signals (no API required)."""
+    sig = SiteSignals(**(signals or lead.get("signals") or {}))
+    name = lead.get("name", "there")
+    site = lead.get("website", "")
+    clues: list[str] = []
+    if sig.cms:
+        clues.append(f"running on {', '.join(sig.cms)}")
+    if sig.has_client_portal:
+        clues.append("using a client portal")
+    if sig.pdf_count:
+        clues.append(f"{sig.pdf_count} downloadable PDF(s)")
+    if sig.has_careers_page:
+        clues.append("actively hiring")
+
