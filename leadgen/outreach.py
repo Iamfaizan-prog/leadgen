@@ -185,3 +185,61 @@ def export_leads_markdown(rows: list[dict[str, Any]], campaign: Campaign | None 
             ]
         )
 
+    for idx, r in enumerate(rows, start=1):
+        sig = r.get("signals") or {}
+        emails = r.get("emails_csv") or "none"
+        phones = r.get("phones_csv") or r.get("phone_e164") or "none"
+        forms = r.get("forms_csv") or "none"
+        lines.append(f"## {idx}. {r['name']} (lead_id: {r['id']} | score: {r.get('total_score', 0)}/100 | stage: {r.get('stage', '')})")
+        lines.append(f"- **Website:** {r.get('website') or 'none'} | **Address:** {r.get('address') or 'none'}")
+        lines.append(f"- **Contacts:** Email: {emails} | Phone: {phones} | Form: {forms}")
+        if sig:
+            lines.append(
+                f"- **Site Signals ({r.get('crawl_status', '')}):** CMS={', '.join(sig.get('cms') or []) or 'none'} | "
+                f"Tools={', '.join(sig.get('tools') or []) or 'none'} | Portal={sig.get('has_client_portal', False)} | "
+                f"Careers={sig.get('has_careers_page', False)} | PDFs={sig.get('pdf_count', 0)} | "
+                f"Keyword Hits={', '.join(sig.get('keyword_hits') or []) or 'none'}"
+            )
+        if r.get("distilled_text"):
+            lines.append(f"- **Extracted Site Copy:**\n> {str(r['distilled_text']).replace(chr(10), ' ')}")
+        if r.get("summary") or r.get("fit_verdict"):
+            lines.append(f"- **AI Fit ({r.get('fit_verdict') or 'unknown'}):** {r.get('summary') or ''}")
+        if r.get("pain_angles"):
+            lines.append(f"- **Pain Angles:** {'; '.join(r['pain_angles'])}")
+        if r.get("email_hook"):
+            lines.append(f"- **Email Hook:** {r['email_hook']}")
+        if r.get("call_opener"):
+            lines.append(f"- **Call Opener:** {r['call_opener']}")
+        if r.get("notes") or r.get("tags"):
+            lines.append(f"- **Notes / Tags:** {', '.join(r.get('tags') or [])} — {r.get('notes') or ''}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def export_leads_csv(rows: list[dict[str, Any]], channel: str = "all") -> str:
+    buf = io.StringIO()
+    if channel == "email":
+        fields = ["id", "name", "email", "domain", "total_score", "fit_verdict", "email_hook", "final_or_draft", "stage", "notes"]
+    elif channel == "phone":
+        fields = ["id", "name", "phone", "address", "website", "total_score", "fit_verdict", "call_opener", "summary", "stage", "notes"]
+    elif channel == "form":
+        fields = ["id", "name", "form_url", "website", "total_score", "fit_verdict", "final_or_draft", "stage", "notes"]
+    else:
+        fields = [
+            "id", "name", "domain", "website", "address", "source", "stage", "flagged", "tags", "notes",
+            "crawl_status", "base_score", "total_score",
+            "emails", "phones", "forms", "socials",
+            "cms", "tools", "has_client_portal", "has_careers_page", "pdf_count", "keyword_hits", "site_copy",
+            "ai_provider", "fit_verdict", "summary", "pain_angles", "email_hook", "call_opener", "final_or_draft",
+        ]
+
+    writer = csv.DictWriter(buf, fieldnames=fields, extrasaction="ignore")
+    writer.writeheader()
+    for r in rows:
+        emails = r.get("emails_csv") or ""
+        phones = r.get("phones_csv") or r.get("phone_e164") or ""
+        forms = r.get("forms_csv") or ""
+        socials = r.get("socials_csv") or ""
+        draft = r.get("final_text") or r.get("draft_text") or ""
+        sig = r.get("signals") or {}
+
