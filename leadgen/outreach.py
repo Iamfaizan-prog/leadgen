@@ -243,3 +243,49 @@ def export_leads_csv(rows: list[dict[str, Any]], channel: str = "all") -> str:
         draft = r.get("final_text") or r.get("draft_text") or ""
         sig = r.get("signals") or {}
 
+        if channel == "email" and not emails:
+            continue
+        if channel == "phone" and not phones:
+            continue
+        if channel == "form" and not forms:
+            continue
+
+        writer.writerow(
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "domain": r.get("domain", ""),
+                "website": r.get("website", ""),
+                "address": r.get("address", ""),
+                "source": r.get("source", ""),
+                "stage": r.get("stage", ""),
+                "flagged": bool(r.get("flagged")),
+                "tags": "; ".join(r.get("tags") or []),
+                "notes": r.get("notes") or "",
+                "crawl_status": r.get("crawl_status", ""),
+                "base_score": r.get("base_score", 0),
+                "total_score": r.get("total_score", 0),
+                "email": emails.split("; ")[0] if emails else "",
+                "emails": emails,
+                "phone": phones.split("; ")[0] if phones else "",
+                "phones": phones,
+                "form_url": forms.split("; ")[0] if forms else "",
+                "forms": forms,
+                "socials": socials,
+                "cms": "; ".join(sig.get("cms") or []),
+                "tools": "; ".join(sig.get("tools") or []),
+                "has_client_portal": sig.get("has_client_portal", False),
+                "has_careers_page": sig.get("has_careers_page", False),
+                "pdf_count": sig.get("pdf_count", 0),
+                "keyword_hits": "; ".join(sig.get("keyword_hits") or []),
+                "site_copy": r.get("distilled_text") or "",
+                "ai_provider": r.get("ai_provider") or "",
+                "fit_verdict": r.get("fit_verdict") or "",
+                "summary": r.get("summary") or "",
+                "pain_angles": "; ".join(r.get("pain_angles") or []),
+                "email_hook": r.get("email_hook") or "",
+                "call_opener": r.get("call_opener") or "",
+                "final_or_draft": draft,
+            }
+        )
+    return buf.getvalue()
