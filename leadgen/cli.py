@@ -24,3 +24,34 @@ def _resolve_campaign(conn, target: str):
     raise FileNotFoundError(f"Campaign '{target}' not found in config/ or DB")
 
 
+def main(argv: list[str] | None = None) -> int:
+    config.setup_logging()
+    parser = argparse.ArgumentParser(prog="leadgen", description="Local B2B lead extraction & enrichment engine")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_ui = sub.add_parser("ui", help="Start the local FastAPI + HTMX workbench")
+    p_ui.add_argument("--host", default="127.0.0.1")
+    p_ui.add_argument("--port", type=int, default=8000)
+
+    p_disc = sub.add_parser("discover", help="Run discovery into SQLite")
+    p_disc.add_argument("campaign")
+    p_disc.add_argument("--provider", choices=["gmaps", "ddg", "osm", "google", "csv"], default="ddg")
+    p_disc.add_argument("--csv", type=Path, default=None)
+    p_disc.add_argument("--limit", type=int, default=None)
+
+    p_crawl = sub.add_parser("crawl", help="Async single-pass crawl + base scoring")
+    p_crawl.add_argument("campaign")
+    p_crawl.add_argument("--retry-failed", action="store_true")
+
+    p_enr = sub.add_parser("enrich", help="Enrich leads with Groq API (or --offline)")
+    p_enr.add_argument("campaign")
+    p_enr.add_argument("--limit", type=int, default=100)
+    p_enr.add_argument("--max-calls", type=int, default=None)
+    p_enr.add_argument("--offline", action="store_true")
+
+    p_run = sub.add_parser("run", help="Run discover -> crawl -> enrich end-to-end")
+    p_run.add_argument("campaign")
+    p_run.add_argument("--provider", choices=["gmaps", "ddg", "osm", "google", "csv"], default="ddg")
+    p_run.add_argument("--csv", type=Path, default=None)
+    p_run.add_argument("--offline", action="store_true")
+
