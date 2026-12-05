@@ -64,3 +64,28 @@ def run_crawl(
         db.finish_run(conn, run_id, status="failed", error=str(exc))
         raise
 
+
+def run_enrich(
+    conn: Any,
+    cache_conn: Any,
+    campaign: Campaign,
+    settings: Settings,
+    presets: dict[str, Preset],
+    *,
+    limit: int = 100,
+    max_calls: int | None = None,
+    offline: bool = False,
+) -> dict[str, Any]:
+    run_id = db.start_run(conn, campaign.id, "enrich" + (":offline" if offline else ""))
+    try:
+        stats = asyncio.run(
+            enrich.enrich_campaign_async(
+                conn, cache_conn, campaign, settings, presets,
+                limit=limit, max_calls=max_calls, offline=offline,
+            )
+        )
+        db.finish_run(conn, run_id, status="completed", stats=stats)
+        return stats
+    except Exception as exc:
+        db.finish_run(conn, run_id, status="failed", error=str(exc))
+        raise
