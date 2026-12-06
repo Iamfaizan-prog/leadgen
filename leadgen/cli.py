@@ -106,3 +106,30 @@ def main(argv: list[str] | None = None) -> int:
             batch_size=args.batch_size,
             require_site_text=not args.include_no_site,
         )
+        args.out_dir.mkdir(parents=True, exist_ok=True)
+        for b in bundles:
+            out_file = args.out_dir / f"{campaign.id}_batch_{b['index']}.txt"
+            out_file.write_text(b["text"], encoding="utf-8")
+            print(f"Wrote {out_file} ({b['count']} leads)")
+    elif args.cmd == "import-ai":
+        raw = sys.stdin.read() if str(args.file) == "-" else args.file.read_text(encoding="utf-8")
+        print(json.dumps(enrich.apply_manual_chatbot_import(conn, campaign, raw), indent=2))
+    elif args.cmd == "export":
+        rows, _ = db.query_leads(conn, campaign.id, stage=args.stage, min_score=args.min_score, limit=100_000, offset=0)
+        if args.format == "json":
+            content = outreach.export_leads_json(rows, campaign)
+            ext = "json"
+        elif args.format == "md":
+            content = outreach.export_leads_markdown(rows, campaign)
+            ext = "md"
+        else:
+            content = outreach.export_leads_csv(rows, channel=args.channel)
+            ext = "csv"
+        out_path = args.out or (config.EXPORT_DIR / f"{campaign.id}_{args.channel}.{ext}")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(content, encoding="utf-8")
+        if args.stage == "approved":
+            db.mark_exported(conn, [r["id"] for r in rows])
+        print(f"Exported {len(rows)} leads to {out_path}")
+
+    return 0
