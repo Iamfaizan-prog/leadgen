@@ -55,3 +55,27 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--csv", type=Path, default=None)
     p_run.add_argument("--offline", action="store_true")
 
+    p_ep = sub.add_parser("export-prompts", help="Generate Chatbot Bridge prompt bundle files")
+    p_ep.add_argument("campaign")
+    p_ep.add_argument("--limit", type=int, default=30)
+    p_ep.add_argument("--batch-size", type=int, default=10)
+    p_ep.add_argument("--include-no-site", action="store_true")
+    p_ep.add_argument("--out-dir", type=Path, default=config.EXPORT_DIR / "prompts")
+
+    p_imp = sub.add_parser("import-ai", help="Import JSON reply from a web chatbot")
+    p_imp.add_argument("campaign")
+    p_imp.add_argument("file", type=Path, help="Path to saved chatbot reply (.txt/.json), or '-' for stdin")
+
+    p_exp = sub.add_parser("export", help="Export leads in JSON, Markdown AI dossier, or CSV")
+    p_exp.add_argument("campaign")
+    p_exp.add_argument("--format", choices=["csv", "json", "md"], default="json")
+    p_exp.add_argument("--channel", choices=["all", "email", "phone", "form"], default="all")
+    p_exp.add_argument("--stage", default="active")
+    p_exp.add_argument("--min-score", type=int, default=0)
+    p_exp.add_argument("--out", type=Path, default=None)
+
+    args = parser.parse_args(argv)
+    if args.cmd == "ui":
+        uvicorn.run("leadgen.web:app", host=args.host, port=args.port, reload=False)
+        return 0
+
