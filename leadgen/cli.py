@@ -79,3 +79,30 @@ def main(argv: list[str] | None = None) -> int:
         uvicorn.run("leadgen.web:app", host=args.host, port=args.port, reload=False)
         return 0
 
+    conn = db.connect()
+    cache_conn = db.connect_cache()
+    settings = config.load_settings()
+    presets = config.load_presets()
+    campaign = _resolve_campaign(conn, args.campaign)
+    db.save_campaign(conn, campaign)
+
+    if args.cmd == "discover":
+        print(json.dumps(pipeline.run_discover(conn, campaign, settings, presets, provider=args.provider, csv_path=args.csv, limit=args.limit), indent=2))
+    elif args.cmd == "crawl":
+        print(json.dumps(pipeline.run_crawl(conn, cache_conn, campaign, settings, presets, retry_failed=args.retry_failed), indent=2))
+    elif args.cmd == "enrich":
+        print(json.dumps(pipeline.run_enrich(conn, cache_conn, campaign, settings, presets, limit=args.limit, max_calls=args.max_calls, offline=args.offline), indent=2))
+    elif args.cmd == "run":
+        d = pipeline.run_discover(conn, campaign, settings, presets, provider=args.provider, csv_path=args.csv)
+        c = pipeline.run_crawl(conn, cache_conn, campaign, settings, presets)
+        e = pipeline.run_enrich(conn, cache_conn, campaign, settings, presets, offline=args.offline)
+        print(json.dumps({"discover": d, "crawl": c, "enrich": e}, indent=2))
+    elif args.cmd == "export-prompts":
+        bundles = enrich.build_prompt_bundles(
+            conn,
+            campaign,
+            presets,
+            limit=args.limit,
+            batch_size=args.batch_size,
+            require_site_text=not args.include_no_site,
+        )
