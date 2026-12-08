@@ -246,3 +246,58 @@ def action_rescore_campaign(campaign_id: str = Form(...)):
             status_code=303,
         )
 
+
+@app.post("/campaign/delete")
+def action_delete_campaign(campaign_id: str = Form(...)):
+    with _db_pair() as (conn, _):
+        db.delete_campaign(conn, campaign_id)
+        yaml_path = config.CONFIG_DIR / f"campaign_{campaign_id}.yaml"
+        if yaml_path.exists():
+            yaml_path.unlink()
+        return RedirectResponse("/?msg=Campaign+deleted", status_code=303)
+
+
+@app.post("/run/{step}")
+def action_run_step(
+    step: str,
+    campaign_id: str = Form(...),
+    provider: str = Form("ddg"),
+    offline: bool = Form(False),
+    retry_failed: bool = Form(False),
+):
+    if step == "discover":
+        _spawn_step(["discover", campaign_id, "--provider", provider])
+    elif step == "crawl":
+        cmd = ["crawl", campaign_id] + (["--retry-failed"] if retry_failed else [])
+        _spawn_step(cmd)
+    elif step == "enrich":
+        cmd = ["enrich", campaign_id] + (["--offline"] if offline else [])
+        _spawn_step(cmd)
+    elif step == "all":
+        cmd = ["run", campaign_id, "--provider", provider] + (["--offline"] if offline else [])
+        _spawn_step(cmd)
+    return RedirectResponse(f"/?campaign_id={quote(campaign_id)}&msg=Started+{step}+in+background", status_code=303)
+
+
+@app.post("/leads/quick-add")
+def action_quick_add(campaign_id: str = Form(...), urls_or_names: str = Form(...)):
+    with _db_pair() as (conn, _):
+        campaign, _ = _active_campaign(conn, campaign_id)
+        items: list[LeadInput] = []
+        for idx, line in enumerate(urls_or_names.splitlines(), start=1):
+            raw = line.strip()
+            if not raw:
+                continue
+            parts = [p.strip() for p in raw.split(",")]
+            if len(parts) >= 2:
+                name = parts[0]
+                website, domain = discover.normalize_website(parts[1])
+                phone = discover.normalize_phone(parts[2]) if len(parts) > 2 else ""
+                email = parts[3].lower() if len(parts) > 3 else ""
+            elif "." in raw and " " not in raw:
+                website, domain = discover.normalize_website(raw)
+                name = domain or raw
+                phone = ""
+                email = ""
+            else:
+                continue
