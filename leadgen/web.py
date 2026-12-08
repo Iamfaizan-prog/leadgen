@@ -185,3 +185,64 @@ def action_new_campaign(
         config.save_campaign(c)
         return RedirectResponse(f"/?campaign_id={quote(c.id)}&msg=Created+campaign+{quote(c.id)}", status_code=303)
 
+
+@app.post("/campaign/save")
+def action_save_campaign(
+    campaign_id: str = Form(...),
+    niche: str = Form(...),
+    region: str = Form(""),
+    radius_km: float = Form(15.0),
+    country: str = Form("US"),
+    offer: str = Form(""),
+    target_signals: str = Form(""),
+    google_query: str = Form(""),
+    exclude_domains: str = Form(""),
+    exclude_name_keywords: str = Form(""),
+    max_businesses: int = Form(150),
+    max_ai_calls: int = Form(100),
+    sender_name: str = Form(""),
+    sender_business: str = Form(""),
+    sender_email: str = Form(""),
+    sender_postal: str = Form(""),
+):
+    with _db_pair() as (conn, _):
+        existing = db.get_campaign(conn, campaign_id) or {"id": campaign_id, "niche": niche}
+        updated = Campaign(
+            **{
+                **existing,
+                "id": campaign_id.strip(),
+                "niche": niche.strip(),
+                "region": region.strip(),
+                "radius_km": radius_km,
+                "country": country,
+                "offer": offer.strip(),
+                "target_signals": [s.strip() for s in target_signals.split(",") if s.strip()],
+                "google_query": google_query.strip(),
+                "exclude_domains": [s.strip() for s in exclude_domains.split(",") if s.strip()],
+                "exclude_name_keywords": [s.strip() for s in exclude_name_keywords.split(",") if s.strip()],
+                "max_businesses": max(1, max_businesses),
+                "max_ai_calls": max(0, max_ai_calls),
+                "sender": Sender(
+                    name=sender_name.strip(),
+                    business=sender_business.strip(),
+                    email=sender_email.strip(),
+                    postal_address=sender_postal.strip(),
+                ),
+            }
+        )
+        db.save_campaign(conn, updated)
+        config.save_campaign(updated)
+        return RedirectResponse(f"/settings?campaign_id={quote(updated.id)}&msg=Campaign+saved", status_code=303)
+
+
+@app.post("/campaign/rescore")
+def action_rescore_campaign(campaign_id: str = Form(...)):
+    with _db_pair() as (conn, _):
+        campaign, _ = _active_campaign(conn, campaign_id)
+        presets = config.load_presets()
+        count = db.rescore_campaign_signals(conn, campaign, presets)
+        return RedirectResponse(
+            f"/leads?campaign_id={quote(campaign.id)}&msg=Re-scored+{count}+leads+from+stored+site+copy",
+            status_code=303,
+        )
+
