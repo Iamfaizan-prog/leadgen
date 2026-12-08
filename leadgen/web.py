@@ -301,3 +301,64 @@ def action_quick_add(campaign_id: str = Form(...), urls_or_names: str = Form(...
                 email = ""
             else:
                 continue
+            if not (website or phone or email):
+                continue
+            items.append(
+                LeadInput(
+                    name=name,
+                    website=website,
+                    domain=domain,
+                    phone_e164=phone,
+                    email=email,
+                    source="manual",
+                    source_id=f"manual:{idx}",
+                )
+            )
+        stats = discover.ingest_leads(conn, campaign, items, limit=10_000)
+        msg = f"Added {stats['imported']} leads ({stats['deduped']} merged)"
+        return RedirectResponse(f"/?campaign_id={quote(campaign.id)}&msg={quote(msg)}", status_code=303)
+
+
+@app.post("/import-csv")
+async def action_import_csv(campaign_id: str = Form(...), file: UploadFile = File(...)):
+    with _db_pair() as (conn, _):
+        campaign, _ = _active_campaign(conn, campaign_id)
+        raw = await file.read()
+        rows = discover.parse_csv_bytes(raw)
+        items = discover.discover_csv(rows, source_name=file.filename or "upload.csv")
+        stats = discover.ingest_leads(conn, campaign, items, limit=100_000)
+        msg = f"Imported {stats['imported']} new ({stats['deduped']} merged)"
+        return RedirectResponse(f"/?campaign_id={quote(campaign.id)}&msg={quote(msg)}", status_code=303)
+
+
+@app.post("/cache/clear")
+def action_clear_cache(campaign_id: str = Form(...), kind: str = Form("all")):
+    with _db_pair() as (_, cache_conn):
+        removed = db.cache_clear(cache_conn, kind)
+        return RedirectResponse(f"/settings?campaign_id={quote(campaign_id)}&msg=Cleared+{removed}+cache+rows", status_code=303)
+
+
+@app.get("/leads", response_class=HTMLResponse)
+def page_leads(
+    request: Request,
+    campaign_id: str | None = None,
+    stage: str = "active",
+    channel: str = "all",
+    crawl_status: str = "all",
+    min_score: int = 0,
+    flagged_only: bool = False,
+    followup_due: bool = False,
+    search: str = "",
+    page: int = 1,
+    msg: str = "",
+):
+    with _db_pair() as (conn, _):
+        campaign, all_campaigns = _active_campaign(conn, campaign_id)
+        per_page = 50
+        page = max(1, page)
+        rows, total = db.query_leads(
+            conn,
+            campaign.id,
+            stage=stage,
+            channel=channel,
+            crawl_status=crawl_status,
