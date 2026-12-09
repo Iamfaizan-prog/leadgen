@@ -362,3 +362,66 @@ def page_leads(
             stage=stage,
             channel=channel,
             crawl_status=crawl_status,
+            min_score=min_score,
+            flagged_only=flagged_only,
+            followup_due=followup_due,
+            search=search,
+            limit=per_page,
+            offset=(page - 1) * per_page,
+        )
+        total_pages = max(1, (total + per_page - 1) // per_page)
+        stats = db.campaign_stats(conn, campaign.id)
+        return templates.TemplateResponse(
+            request,
+            "leads.html",
+            {
+                "active_nav": "leads",
+                "campaign": campaign,
+                "campaigns": all_campaigns,
+                "stats": stats,
+                "rows": rows,
+                "total": total,
+                "page": page,
+                "total_pages": total_pages,
+                "stage": stage,
+                "channel": channel,
+                "crawl_status": crawl_status,
+                "min_score": min_score,
+                "flagged_only": flagged_only,
+                "followup_due": followup_due,
+                "search": search,
+                "msg": msg,
+            },
+        )
+
+
+@app.post("/leads/bulk")
+def action_leads_bulk(
+    campaign_id: str = Form(...),
+    action: str = Form(...),
+    ids: str = Form(""),
+    return_to: str = Form("/leads"),
+):
+    parsed_ids = _parse_ids(ids)
+    with _db_pair() as (conn, _):
+        if action == "flag":
+            n = db.bulk_set_flag(conn, parsed_ids, True)
+            msg = f"Flagged {n} leads"
+        elif action == "unflag":
+            n = db.bulk_set_flag(conn, parsed_ids, False)
+            msg = f"Unflagged {n} leads"
+        elif action.startswith("stage:"):
+            target_stage = action.split(":", 1)[1]
+            for lid in parsed_ids:
+                db.update_lead_stage(conn, lid, target_stage)
+            msg = f"Moved {len(parsed_ids)} leads to {target_stage}"
+        elif action == "delete":
+            n = db.bulk_delete_leads(conn, parsed_ids)
+            msg = f"Deleted {n} leads"
+        elif action == "chatbot":
+            return RedirectResponse(f"/chatbot?campaign_id={quote(campaign_id)}&ids={quote(ids)}", status_code=303)
+        else:
+            msg = "Unknown action"
+    sep = "&" if "?" in return_to else "?"
+    return RedirectResponse(f"{return_to}{sep}msg={quote(msg)}", status_code=303)
+
