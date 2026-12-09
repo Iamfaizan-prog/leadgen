@@ -544,3 +544,63 @@ def page_chatbot(
             campaign,
             presets,
             limit=limit,
+            batch_size=batch_size,
+            require_site_text=not include_no_site,
+            lead_ids=parsed_ids,
+        )
+        return templates.TemplateResponse(
+            request,
+            "chatbot.html",
+            {
+                "active_nav": "chatbot",
+                "campaign": campaign,
+                "campaigns": all_campaigns,
+                "stats": stats,
+                "bundles": bundles,
+                "batch_size": batch_size,
+                "limit": limit,
+                "include_no_site": include_no_site,
+                "selected_ids": ids,
+                "msg": msg,
+            },
+        )
+
+
+@app.post("/chatbot/import")
+def action_chatbot_import(campaign_id: str = Form(...), raw_json: str = Form(...)):
+    with _db_pair() as (conn, _):
+        campaign, _ = _active_campaign(conn, campaign_id)
+        try:
+            res = enrich.apply_manual_chatbot_import(conn, campaign, raw_json)
+            msg = f"Imported {res['applied']} enrichments"
+            if res["errors"]:
+                msg += f" ({len(res['errors'])} warnings)"
+        except Exception as exc:
+            msg = f"Import error: {exc}"
+        return RedirectResponse(f"/chatbot?campaign_id={quote(campaign.id)}&msg={quote(msg)}", status_code=303)
+
+
+@app.get("/review", response_class=HTMLResponse)
+def page_review(request: Request, campaign_id: str | None = None, lead_id: int | None = None, msg: str = ""):
+    with _db_pair() as (conn, _):
+        campaign, all_campaigns = _active_campaign(conn, campaign_id)
+        stats = db.campaign_stats(conn, campaign.id)
+        target_id = lead_id or db.next_review_lead_id(conn, campaign.id)
+        lead = db.get_lead(conn, target_id) if target_id else None
+        if not lead:
+            return templates.TemplateResponse(
+                request,
+                "review.html",
+                {"active_nav": "review", "campaign": campaign, "campaigns": all_campaigns, "stats": stats, "lead": None, "msg": msg},
+            )
+        contacts = db.get_contacts(conn, lead["id"])
+        sig_row = db.get_signals(conn, lead["id"])
+        enrichment = db.get_enrichment(conn, lead["id"])
+        draft = db.get_draft(conn, lead["id"])
+        draft_text = (draft or {}).get("draft_text") or outreach.fallback_draft(lead, campaign, sig_row["signals"])
+        claims = outreach.extract_claims(draft_text)
+        next_id = db.next_review_lead_id(conn, campaign.id, after_id=lead["id"])
+        primary_email = next((c["value"] for c in contacts if c["kind"] == "email"), "")
+        return templates.TemplateResponse(
+            request,
+            "review.html",
