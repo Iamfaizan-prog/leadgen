@@ -486,3 +486,61 @@ def action_export(
             headers={"Content-Disposition": f'attachment; filename="{campaign.id}_{channel}.csv"'},
         )
 
+
+@app.get("/print", response_class=HTMLResponse)
+def page_print(
+    request: Request,
+    campaign_id: str,
+    stage: str = "active",
+    channel: str = "all",
+    crawl_status: str = "all",
+    min_score: int = 0,
+    flagged_only: bool = False,
+    followup_due: bool = False,
+    search: str = "",
+    ids: str = "",
+):
+    with _db_pair() as (conn, _):
+        campaign, _ = _active_campaign(conn, campaign_id)
+        parsed_ids = _parse_ids(ids) or None
+        rows, _ = db.query_leads(
+            conn,
+            campaign.id,
+            stage=stage if not parsed_ids else "all",
+            channel=channel,
+            crawl_status=crawl_status,
+            min_score=min_score,
+            flagged_only=flagged_only,
+            followup_due=followup_due,
+            search=search,
+            ids=parsed_ids,
+            limit=500,
+            offset=0,
+        )
+        return templates.TemplateResponse(
+            request,
+            "print.html",
+            {"campaign": campaign, "rows": rows, "generated_at": datetime.now().strftime("%b %d, %Y")},
+        )
+
+
+@app.get("/chatbot", response_class=HTMLResponse)
+def page_chatbot(
+    request: Request,
+    campaign_id: str | None = None,
+    batch_size: int = 10,
+    limit: int = 50,
+    include_no_site: bool = False,
+    ids: str = "",
+    msg: str = "",
+):
+    with _db_pair() as (conn, _):
+        campaign, all_campaigns = _active_campaign(conn, campaign_id)
+        presets = config.load_presets()
+        stats = db.campaign_stats(conn, campaign.id)
+        parsed_ids = _parse_ids(ids) or None
+        bundles = enrich.build_prompt_bundles(
+            conn,
+            campaign,
+            presets,
+            limit=limit,
