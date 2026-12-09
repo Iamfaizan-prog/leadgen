@@ -425,3 +425,64 @@ def action_leads_bulk(
     sep = "&" if "?" in return_to else "?"
     return RedirectResponse(f"{return_to}{sep}msg={quote(msg)}", status_code=303)
 
+
+@app.post("/leads/{lead_id}/flag")
+def action_toggle_flag(lead_id: int, campaign_id: str = Form(...), next_url: str = Form("/leads")):
+    with _db_pair() as (conn, _):
+        is_flagged = db.toggle_flag(conn, lead_id)
+    sep = "&" if "?" in next_url else "?"
+    msg = "Flagged lead" if is_flagged else "Removed flag"
+    return RedirectResponse(f"{next_url}{sep}msg={quote(msg)}", status_code=303)
+
+
+@app.get("/export")
+def action_export(
+    campaign_id: str,
+    format: str = "csv",
+    channel: str = "all",
+    stage: str = "active",
+    crawl_status: str = "all",
+    min_score: int = 0,
+    flagged_only: bool = False,
+    followup_due: bool = False,
+    search: str = "",
+    ids: str = "",
+):
+    with _db_pair() as (conn, _):
+        campaign, _ = _active_campaign(conn, campaign_id)
+        parsed_ids = _parse_ids(ids) or None
+        rows, _ = db.query_leads(
+            conn,
+            campaign.id,
+            stage=stage if not parsed_ids else "all",
+            channel=channel,
+            crawl_status=crawl_status,
+            min_score=min_score,
+            flagged_only=flagged_only,
+            followup_due=followup_due,
+            search=search,
+            ids=parsed_ids,
+            limit=100_000,
+            offset=0,
+        )
+        if stage == "approved":
+            db.mark_exported(conn, [r["id"] for r in rows])
+
+        if format == "json":
+            return Response(
+                content=outreach.export_leads_json(rows, campaign),
+                media_type="application/json",
+                headers={"Content-Disposition": f'attachment; filename="{campaign.id}_all_leads.json"'},
+            )
+        if format == "md":
+            return Response(
+                content=outreach.export_leads_markdown(rows, campaign),
+                media_type="text/markdown",
+                headers={"Content-Disposition": f'attachment; filename="{campaign.id}_ai_dossier.md"'},
+            )
+        return Response(
+            content=outreach.export_leads_csv(rows, channel=channel),
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{campaign.id}_{channel}.csv"'},
+        )
+
