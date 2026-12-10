@@ -46,3 +46,46 @@
           }
         }
       }
+    };
+  </script>
+  <style>
+    :root{--paper:245 242 234;--card:252 251 247;--ink:23 33 28;--muted:74 82 75;--line:190 183 166;--forest:29 77 59;--forest-dark:20 56 43;--mint:228 238 228;--mintdeep:206 224 211;--amber:160 70 5;--amber-soft:253 240 220;--rose:170 30 20;--rose-soft:251 230 226;--clay:165 72 36;--surface:255 255 255;color-scheme:light}
+    .dark{--paper:13 18 16;--card:22 29 26;--ink:236 241 237;--muted:176 188 179;--line:70 84 76;--forest:104 200 160;--forest-dark:128 216 178;--mint:27 48 39;--mintdeep:40 70 57;--amber:245 166 52;--amber-soft:56 42 18;--rose:246 120 112;--rose-soft:60 29 28;--clay:234 144 102;--surface:30 39 35;color-scheme:dark}
+    html .bg-white{background-color:rgb(var(--surface))}
+    body{background:rgb(var(--paper));color:rgb(var(--ink));-webkit-font-smoothing:antialiased}
+    .paper-grain{background-image:radial-gradient(rgb(var(--ink)/.09) .55px,transparent .55px);background-size:22px 22px}
+    .tabular{font-variant-numeric:tabular-nums}
+    details>summary{list-style:none;cursor:pointer}
+    details>summary::-webkit-details-marker{display:none}
+    button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid rgb(var(--forest)/.85);outline-offset:2px}
+    @keyframes slideUp{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
+    .animate-toast{animation:slideUp .25s cubic-bezier(.22,1,.36,1) both}
+  </style>
+</head>
+<body class="min-h-screen bg-paper text-ink">
+  <div class="paper-grain pointer-events-none fixed inset-0 z-0 opacity-50"></div>
+
+  <header class="sticky top-0 z-30 border-b border-line/80 bg-paper/85 backdrop-blur-xl">
+    <div class="mx-auto flex h-[72px] max-w-6xl items-center justify-between gap-4 px-5">
+      <div class="flex items-center gap-3">
+        <a href="/?campaign_id={{ campaign.id }}" class="flex items-center gap-2.5 rounded-xl">
+          <div class="grid h-9 w-9 place-items-center rounded-[11px] bg-forest text-paper shadow-sm">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" class="h-5 w-5"><path d="M3 12h3.2l2.1-6.2 4.2 12.4 2.1-6.2H21"/></svg>
+          </div>
+          <div class="leading-none">
+            <div class="font-display text-[23px] leading-none tracking-tight text-ink">Leadgen</div>
+            <div class="mt-1 text-[10px] font-medium text-muted">Extract · Signal · Enrich</div>
+          </div>
+        </a>
+        <div class="hidden items-center gap-1.5 sm:flex">
+          <form method="get" action="{{ request.url.path }}">
+            <select name="campaign_id" onchange="this.form.submit()" class="rounded-full border border-line bg-card px-3.5 py-1.5 text-xs font-medium text-ink">
+              {% for item in campaigns %}
+                <option value="{{ item.campaign.id }}" {% if item.campaign.id == campaign.id %}selected{% endif %}>{{ item.label }}</option>
+              {% endfor %}
+            </select>
+          </form>
+          <button type="button" onclick="openModal('new-campaign-modal')" title="Create new campaign" class="grid h-8 w-8 place-items-center rounded-full border border-line bg-card text-sm font-semibold text-ink hover:border-forest/40 hover:bg-mint/50">+</button>
+        </div>
+      </div>
+
