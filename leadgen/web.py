@@ -604,3 +604,64 @@ def page_review(request: Request, campaign_id: str | None = None, lead_id: int |
         return templates.TemplateResponse(
             request,
             "review.html",
+            {
+                "active_nav": "review",
+                "campaign": campaign,
+                "campaigns": all_campaigns,
+                "stats": stats,
+                "lead": lead,
+                "contacts": contacts,
+                "primary_email": primary_email,
+                "signals": sig_row["signals"],
+                "distilled_text": sig_row["distilled_text"],
+                "enrichment": enrichment,
+                "draft": draft,
+                "draft_text": draft_text,
+                "claims": claims,
+                "preset_tags": PRESET_TAGS,
+                "next_id": next_id,
+                "msg": msg,
+            },
+        )
+
+
+@app.post("/review/{lead_id}/notes")
+async def action_save_notes(lead_id: int, request: Request):
+    form = await request.form()
+    campaign_id = str(form.get("campaign_id", ""))
+    notes = str(form.get("notes", ""))
+    tags = [str(t) for t in form.getlist("tags")]
+    outcome_note = str(form.get("outcome_note", ""))
+    with _db_pair() as (conn, _):
+        db.save_lead_notes(conn, lead_id, notes, tags)
+        if outcome_note:
+            db.save_outcome_note(conn, lead_id, outcome_note)
+    return RedirectResponse(f"/review?campaign_id={quote(campaign_id)}&lead_id={lead_id}&msg=Saved+notes", status_code=303)
+
+
+@app.post("/review/{lead_id}/approve")
+async def action_approve(lead_id: int, request: Request):
+    form = await request.form()
+    campaign_id = str(form.get("campaign_id", ""))
+    draft_text = str(form.get("draft_text", ""))
+    verified = [str(v) for v in form.getlist("verified_claims")]
+    with _db_pair() as (conn, _):
+        campaign, _ = _active_campaign(conn, campaign_id)
+        settings = config.load_settings()
+        try:
+            prep = outreach.prepare_for_approval(campaign, draft_text, settings, verified)
+            db.approve_draft(conn, lead_id, draft_text, prep["final_text"])
+            next_id = db.next_review_lead_id(conn, campaign.id, after_id=lead_id)
+            target = next_id or lead_id
+            return RedirectResponse(f"/review?campaign_id={quote(campaign.id)}&lead_id={target}&msg=Approved+lead+{lead_id}", status_code=303)
+        except Exception as exc:
+            return RedirectResponse(f"/review?campaign_id={quote(campaign.id)}&lead_id={lead_id}&msg={quote(str(exc))}", status_code=303)
+
+
+@app.post("/review/{lead_id}/stage")
+def action_stage(lead_id: int, campaign_id: str = Form(...), stage: str = Form(...)):
+    with _db_pair() as (conn, _):
+        db.update_lead_stage(conn, lead_id, stage)
+        next_id = db.next_review_lead_id(conn, campaign_id, after_id=lead_id)
+    target = next_id or lead_id
+    return RedirectResponse(f"/review?campaign_id={quote(campaign_id)}&lead_id={target}&msg=Marked+{stage}", status_code=303)
