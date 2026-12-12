@@ -41,3 +41,54 @@
   </div>
 </section>
 
+{% if ua_placeholder %}
+  <div class="mb-8 rounded-2xl border border-rose/40 bg-rose-soft p-4 text-sm text-ink">
+    <strong class="text-rose">Crawling blocked:</strong> Replace the placeholder <code>user_agent</code> in <code>config/settings.yaml</code> before live crawls.
+  </div>
+{% endif %}
+
+<div class="grid gap-10 lg:grid-cols-[1fr_320px] lg:items-start">
+  <div class="space-y-10">
+    <!-- 01 · Source -->
+    <section>
+      <p class="text-xs font-medium text-forest">01 · Source</p>
+      <h2 class="mt-1 font-display text-3xl text-ink">Bring in businesses</h2>
+
+      <div class="mt-4 rounded-2xl border border-line bg-card p-5 shadow-card">
+        <div class="mb-4 flex w-fit gap-1 rounded-full border border-line bg-paper p-1">
+          <button type="button" onclick="switchSourceTab('search', this)" class="src-tab rounded-full bg-forest px-3.5 py-1.5 text-xs font-medium text-paper">Web / Maps Search</button>
+          <button type="button" onclick="switchSourceTab('csv', this)" class="src-tab rounded-full px-3.5 py-1.5 text-xs font-medium text-muted hover:text-ink">CSV Upload</button>
+          <button type="button" onclick="switchSourceTab('paste', this)" class="src-tab rounded-full px-3.5 py-1.5 text-xs font-medium text-muted hover:text-ink">Quick Paste</button>
+        </div>
+
+        <!-- Tab 1: Search -->
+        <form id="src-search" method="post" action="/run/all" class="src-pane space-y-4">
+          <input type="hidden" name="campaign_id" value="{{ campaign.id }}">
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="text-xs font-medium text-muted">Provider
+              <select name="provider" class="mt-1.5 w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm text-ink">
+                <option value="ddg">Web Search (ddgs — free, live websites)</option>
+                <option value="gmaps">Google Maps (Playwright — free, local listings)</option>
+                <option value="osm">OpenStreetMap (Overpass — free fallback)</option>
+                <option value="google">Google Places API (paid, requires key)</option>
+              </select>
+            </label>
+            <div class="flex flex-col justify-end gap-1.5 pb-1 text-xs text-muted">
+              <label class="inline-flex items-center gap-2"><input type="checkbox" name="offline" value="true"> Skip Groq API (score + Chatbot Bridge)</label>
+              <label class="inline-flex items-center gap-2"><input type="checkbox" name="retry_failed" value="true"> Retry failed crawls</label>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="submit" class="rounded-xl bg-forest px-5 py-2.5 text-sm font-semibold text-paper transition hover:bg-forest-dark">Run Full Pipeline</button>
+            <button type="submit" formaction="/run/discover" class="rounded-xl border border-line bg-white px-4 py-2.5 text-sm font-medium text-ink hover:bg-mint/40">Discover Only</button>
+          </div>
+        </form>
+
+        <!-- Tab 2: CSV -->
+        <form id="src-csv" method="post" action="/import-csv" enctype="multipart/form-data" class="src-pane hidden space-y-3">
+          <input type="hidden" name="campaign_id" value="{{ campaign.id }}">
+          <p class="text-xs text-muted">Upload any scraped CSV (Google Maps, Apollo, state registries). Columns are auto-mapped; phone-only or email-only rows are kept.</p>
+          <input type="file" name="file" accept=".csv" required class="w-full rounded-xl border border-line bg-white px-3 py-2.5 text-xs text-muted">
+          <button type="submit" class="rounded-xl bg-forest px-5 py-2.5 text-sm font-semibold text-paper">Upload &amp; Merge CSV</button>
+        </form>
+
