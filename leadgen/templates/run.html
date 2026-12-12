@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="grid gap-8 pb-10 lg:grid-cols-[1.35fr_.65fr] lg:items-center">
+  <div>
+    <p class="text-xs font-medium text-forest">{{ campaign.niche }} · {{ campaign.region or 'Any region' }} · {{ campaign.country.value }}</p>
+    <h1 class="mt-2 font-display text-[50px] leading-[0.94] tracking-[-0.02em] text-ink sm:text-[64px]">Prospect with intent.</h1>
+    <p class="mt-4 max-w-xl text-[15px] leading-relaxed text-muted">
+      Discover live businesses, crawl contacts and site signals in parallel, score deterministically without AI lock-in, and export everything for Groq or any web chatbot.
+    </p>
+    <div class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted">
+      <span><strong class="text-ink tabular">{{ stats.total }}</strong> discovered</span>
+      <span>·</span>
+      <span><strong class="text-forest tabular">{{ stats.crawl_ok }}</strong> live sites crawled</span>
+      <span>·</span>
+      <span><strong class="text-amber tabular">{{ stats.flagged }}</strong> flagged</span>
+      <span>·</span>
+      <span>Groq: {% if groq_ok %}<strong class="text-forest">ready</strong>{% else %}<strong class="text-amber">offline (Chatbot Bridge ready)</strong>{% endif %}</span>
+    </div>
+  </div>
+
+  <!-- Dark Editorial Funnel Card -->
+  <div class="relative overflow-hidden rounded-[28px] bg-ink p-6 text-paper shadow-lift">
+    <div class="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full border border-white/10"></div>
+    <div class="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full border border-white/10"></div>
+    <p class="text-[11px] text-paper/65">Campaign brief · {{ campaign.id }}</p>
+    <div class="mt-2 flex items-end gap-2">
+      <span id="stat-active" class="font-display text-5xl leading-none tabular">{{ stats.active }}</span>
+      <span class="pb-1 text-xs text-paper/65">reachable leads</span>
+    </div>
+    <div class="mt-5 grid grid-cols-4 gap-2 border-t border-white/10 pt-4 text-center">
+      <div><div id="stat-pending" class="font-display text-2xl tabular">{{ stats.crawl_pending }}</div><div class="text-[10px] text-paper/65">Queue</div></div>
+      <div><div id="stat-enriched" class="font-display text-2xl tabular">{{ stats.enriched }}</div><div class="text-[10px] text-paper/65">Enriched</div></div>
+      <div><div id="stat-approved" class="font-display text-2xl tabular">{{ stats.approved }}</div><div class="text-[10px] text-paper/65">Approved</div></div>
+      <div><div class="font-display text-2xl tabular">{{ stats.replied }}</div><div class="text-[10px] text-paper/65">Replies</div></div>
+    </div>
+    <div class="mt-5 flex gap-2">
+      <a href="/leads?campaign_id={{ campaign.id }}" class="flex-1 rounded-xl bg-paper px-3 py-2.5 text-center text-xs font-semibold text-ink transition hover:bg-white">Open Leads →</a>
+      <a href="/export?campaign_id={{ campaign.id }}&format=json&stage=active" class="rounded-xl border border-white/20 px-3 py-2.5 text-center text-xs font-semibold text-paper transition hover:bg-white/10">JSON</a>
+      <a href="/export?campaign_id={{ campaign.id }}&format=md&stage=active" class="rounded-xl border border-white/20 px-3 py-2.5 text-center text-xs font-semibold text-paper transition hover:bg-white/10">.MD</a>
+    </div>
+  </div>
+</section>
+
