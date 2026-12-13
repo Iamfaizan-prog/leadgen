@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+  <div>
+    <p class="text-xs font-medium text-forest">Workbench · {{ campaign.id }}</p>
+    <h1 class="mt-1 font-display text-5xl leading-[0.98] text-ink">Leads.</h1>
+    <p class="mt-2 text-sm text-muted">Filter, peek into extracted site details, flag winners, and export everything in one click.</p>
+  </div>
+
+  <!-- Single Clean Export Menu -->
+  <div class="relative">
+    <button type="button" onclick="toggleExportMenu()" class="inline-flex items-center gap-2 rounded-xl bg-forest px-4 py-2.5 text-sm font-semibold text-paper shadow-sm hover:bg-forest-dark">
+      Export / Print ▾
+    </button>
+    <div id="export-menu" class="absolute right-0 z-40 mt-2 hidden w-60 rounded-2xl border border-line bg-card p-2 shadow-lift">
+      <div class="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">For AI &amp; Full Backup</div>
+      <a class="block rounded-xl px-3 py-2 text-xs font-medium text-ink hover:bg-mint/50" href="/export?campaign_id={{ campaign.id }}&format=json&stage={{ stage }}&channel={{ channel }}&crawl_status={{ crawl_status }}&min_score={{ min_score }}&flagged_only={{ flagged_only }}&followup_due={{ followup_due }}&search={{ search | urlencode }}">All Leads — JSON (Full Data)</a>
+      <a class="block rounded-xl px-3 py-2 text-xs font-medium text-ink hover:bg-mint/50" href="/export?campaign_id={{ campaign.id }}&format=md&stage={{ stage }}&channel={{ channel }}&crawl_status={{ crawl_status }}&min_score={{ min_score }}&flagged_only={{ flagged_only }}&followup_due={{ followup_due }}&search={{ search | urlencode }}">AI Dossier — Markdown (.md)</a>
+      <a class="block rounded-xl px-3 py-2 text-xs font-medium text-ink hover:bg-mint/50" href="/export?campaign_id={{ campaign.id }}&format=csv&channel=all&stage={{ stage }}&crawl_status={{ crawl_status }}&min_score={{ min_score }}&flagged_only={{ flagged_only }}&followup_due={{ followup_due }}&search={{ search | urlencode }}">Master Spreadsheet (.csv)</a>
+      <div class="my-1 border-t border-line"></div>
+      <div class="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">By Channel &amp; Print</div>
+      <a class="block rounded-xl px-3 py-2 text-xs text-ink hover:bg-mint/50" href="/export?campaign_id={{ campaign.id }}&format=csv&channel=email&stage={{ stage }}&min_score={{ min_score }}">Cold Email Sheet (.csv)</a>
+      <a class="block rounded-xl px-3 py-2 text-xs text-ink hover:bg-mint/50" href="/export?campaign_id={{ campaign.id }}&format=csv&channel=phone&stage={{ stage }}&min_score={{ min_score }}">Cold Call Sheet (.csv)</a>
+      <a class="block rounded-xl px-3 py-2 text-xs text-ink hover:bg-mint/50" href="/export?campaign_id={{ campaign.id }}&format=csv&channel=form&stage={{ stage }}&min_score={{ min_score }}">Contact Form Queue (.csv)</a>
+      <a class="block rounded-xl px-3 py-2 text-xs font-semibold text-forest hover:bg-mint/50" href="/print?campaign_id={{ campaign.id }}&stage={{ stage }}&channel={{ channel }}&crawl_status={{ crawl_status }}&min_score={{ min_score }}&flagged_only={{ flagged_only }}&followup_due={{ followup_due }}&search={{ search | urlencode }}" target="_blank">Print / Save as PDF Sheet</a>
+    </div>
+  </div>
+</div>
+
+<!-- Clean Sticky Filter Bar -->
+<div class="sticky top-[72px] z-20 -mx-5 mt-6 border-y border-line bg-paper/95 px-5 py-3 backdrop-blur-xl">
+  <form method="get" action="/leads" class="space-y-2">
+    <input type="hidden" name="campaign_id" value="{{ campaign.id }}">
+    <div class="flex flex-wrap items-center gap-2">
+      <input id="lead-search" name="search" value="{{ search }}" placeholder="Search name, domain, notes, tags… (/)" class="min-w-[200px] flex-1 rounded-xl border border-line bg-card px-3.5 py-2 text-sm text-ink">
+      <select name="stage" class="rounded-xl border border-line bg-card px-3 py-2 text-xs text-ink">
+        {% for st in ["active", "all", "crawled", "enriched", "approved", "exported", "contacted", "replied", "won", "lost", "excluded"] %}
+          <option value="{{ st }}" {% if stage == st %}selected{% endif %}>Stage: {{ st }}</option>
+        {% endfor %}
+      </select>
+      <label class="inline-flex items-center gap-1.5 rounded-xl border border-line bg-card px-3 py-2 text-xs text-ink">
+        <input type="checkbox" name="flagged_only" value="true" {% if flagged_only %}checked{% endif %}> Flagged
+      </label>
+      <label class="inline-flex items-center gap-1.5 rounded-xl border border-line bg-card px-3 py-2 text-xs text-ink">
+        <input type="checkbox" name="followup_due" value="true" {% if followup_due %}checked{% endif %}> Follow-up due ({{ stats.followup_due }})
+      </label>
