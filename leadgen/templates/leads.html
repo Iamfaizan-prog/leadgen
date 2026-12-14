@@ -180,3 +180,49 @@
   function updateBulkBar() {
     var ids = selectedIds();
     var bar = document.getElementById("bulk-bar");
+    document.getElementById("bulk-count").textContent = ids.length;
+    if (ids.length > 0) { bar.classList.remove("hidden"); bar.classList.add("flex"); }
+    else { bar.classList.add("hidden"); bar.classList.remove("flex"); }
+  }
+  function submitBulk(action) {
+    var ids = selectedIds(); if (!ids.length) return;
+    document.getElementById("bulk-action").value = action;
+    document.getElementById("bulk-ids").value = ids.join(",");
+    document.getElementById("bulk-form").submit();
+  }
+  function bulkExport(fmt) { window.location.href = "/export?campaign_id={{ campaign.id | urlencode }}&format=" + fmt + "&ids=" + encodeURIComponent(selectedIds().join(",")); }
+  function bulkPrint() { window.open("/print?campaign_id={{ campaign.id | urlencode }}&ids=" + encodeURIComponent(selectedIds().join(",")), "_blank"); }
+
+  function openPeek(leadId) {
+    document.getElementById("peek-drawer").classList.remove("hidden");
+    document.getElementById("peek-body").innerHTML = "<p class='text-muted'>Loading...</p>";
+    fetch("/api/lead/" + leadId).then(function (r) { return r.json(); }).then(function (d) {
+      var l = d.lead;
+      document.getElementById("peek-meta").textContent = "Score " + l.total_score + "/100 · " + l.stage + " · crawl: " + l.crawl_status;
+      document.getElementById("peek-title").textContent = l.name;
+      var cHtml = (d.contacts || []).map(function (c) {
+        return "<div class='flex items-center justify-between rounded-lg border border-line bg-white px-3 py-2'><span><strong>" + c.kind + ":</strong> " + c.value + "</span><button type='button' onclick=\"copyRaw('" + c.value.replace(/'/g, "\\'") + "', 'Copied!')\" class='text-forest font-semibold'>Copy</button></div>";
+      }).join("") || "<p class='text-muted'>No contacts.</p>";
+      var sig = (d.signals && d.signals.signals) || {};
+      var copy = (d.signals && d.signals.distilled_text) || "[No site text]";
+      var enr = d.enrichment;
+      var enrHtml = enr ? "<div class='rounded-xl bg-mint/40 p-3'><div class='font-semibold text-forest'>AI (" + enr.fit_verdict + ")</div><p class='mt-1 text-ink'>" + enr.summary + "</p><div class='mt-2 text-muted'><strong>Hook:</strong> " + enr.email_hook + "</div></div>" : "";
+      document.getElementById("peek-body").innerHTML =
+        "<div class='space-y-1.5'>" + cHtml + "</div>" +
+        enrHtml +
+        "<div><div class='font-semibold text-ink mb-1'>Signals</div><div class='text-muted'>CMS: " + ((sig.cms || []).join(", ") || "none") + " · Tools: " + ((sig.tools || []).join(", ") || "none") + " · Portal: " + !!sig.has_client_portal + " · PDFs: " + (sig.pdf_count || 0) + "</div></div>" +
+        "<div><div class='font-semibold text-ink mb-1'>Extracted Site Copy</div><pre class='rounded-xl border border-line bg-paper p-3 font-mono text-[11px] whitespace-pre-wrap'>" + copy.replace(/</g, "&lt;") + "</pre></div>";
+      document.getElementById("peek-footer").innerHTML = "<a href='/review?campaign_id={{ campaign.id }}&lead_id=" + l.id + "' class='rounded-xl bg-forest px-4 py-2 text-xs font-semibold text-paper'>Open in Review Queue →</a>";
+    });
+  }
+  function closePeek() { document.getElementById("peek-drawer").classList.add("hidden"); }
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closePeek();
+    if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName)) {
+      e.preventDefault();
+      var s = document.getElementById("lead-search");
+      if (s) s.focus();
+    }
+  });
+</script>
+{% endblock %}
