@@ -30,3 +30,31 @@
     </div>
   </div>
 
+  <header class="header">
+    <div>
+      <div class="brand">Leadgen</div>
+      <div style="font-size:10px; color:#555;">{{ campaign.niche }} · {{ campaign.region }}</div>
+    </div>
+    <div class="meta">
+      <div><strong>{{ campaign.id }}</strong></div>
+      <div>{{ rows | length }} leads · {{ generated_at }}</div>
+    </div>
+  </header>
+
+  {% for r in rows %}
+  <div class="item">
+    <div class="qmeta">#{{ r.id }} · Score {{ r.total_score }}/100 · Stage: {{ r.stage }}{% if r.fit_verdict %} · Fit: {{ r.fit_verdict }}{% endif %}</div>
+    <div class="title">{{ loop.index }}. {{ r.name }} {% if r.domain %}({{ r.domain }}){% endif %}</div>
+    <div class="contacts">
+      <strong>Email:</strong> {{ r.emails_csv or '—' }} &nbsp;|&nbsp;
+      <strong>Phone:</strong> {{ r.phones_csv or r.phone_e164 or '—' }} &nbsp;|&nbsp;
+      <strong>Address:</strong> {{ r.address or '—' }}
+    </div>
+    {% if r.summary %}<div class="box"><strong>Summary:</strong> {{ r.summary }}</div>{% endif %}
+    {% if r.call_opener %}<div class="box"><strong>Call Opener:</strong> {{ r.call_opener }}</div>{% endif %}
+    {% if r.email_hook %}<div class="box"><strong>Email Hook:</strong> {{ r.email_hook }}</div>{% endif %}
+    {% if r.notes %}<div class="box"><strong>Notes:</strong> {{ r.notes }}</div>{% endif %}
+  </div>
+  {% endfor %}
+</body>
+</html>
