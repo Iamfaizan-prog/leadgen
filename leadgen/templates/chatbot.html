@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="mb-6">
+  <p class="text-xs font-medium text-forest">Zero-API Enrichment</p>
+  <h1 class="mt-1 font-display text-5xl leading-[0.98] text-ink">Chatbot Bridge.</h1>
+  <p class="mt-2 max-w-2xl text-sm text-muted">Copy a batch prompt below into ChatGPT, Claude, Gemini, or DeepSeek, then paste the JSON reply back here to score and draft every lead.</p>
+</div>
+
+<div class="grid gap-6 lg:grid-cols-2">
+  <div class="rounded-2xl border border-line bg-card p-5 shadow-card">
+    <div class="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4">
+      <form method="get" action="/chatbot" class="flex flex-wrap items-end gap-2">
+        <input type="hidden" name="campaign_id" value="{{ campaign.id }}">
+        {% if selected_ids %}<input type="hidden" name="ids" value="{{ selected_ids }}">{% endif %}
+        <label class="text-xs font-medium text-muted">Batch size
+          <input type="number" name="batch_size" value="{{ batch_size }}" min="1" max="25" class="mt-1 w-20 rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs text-ink">
+        </label>
+        <label class="text-xs font-medium text-muted">Max leads
+          <input type="number" name="limit" value="{{ limit }}" min="1" max="200" class="mt-1 w-24 rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs text-ink">
+        </label>
+        <label class="inline-flex items-center gap-1.5 pb-1.5 text-xs text-muted">
+          <input type="checkbox" name="include_no_site" value="true" {% if include_no_site %}checked{% endif %}> Include no-site
+        </label>
+        <button type="submit" class="rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-mint/40">Refresh</button>
+      </form>
+    </div>
+
