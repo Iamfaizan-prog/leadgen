@@ -89,3 +89,45 @@
         <th class="px-3 py-3">Stage</th>
         <th class="px-3 py-3 text-right">Actions</th>
       </tr>
+    </thead>
+    <tbody class="divide-y divide-line">
+      {% for r in rows %}
+      <tr class="hover:bg-mint/15">
+        <td class="px-3 py-3.5 align-top"><input type="checkbox" class="lead-cb" value="{{ r.id }}" onchange="updateBulkBar()"></td>
+        <td class="px-3 py-3.5 align-top">
+          <div class="font-display text-2xl leading-none text-ink tabular">{{ r.total_score }}</div>
+          <div class="mt-1 text-[10px] text-muted">base {{ r.base_score }}</div>
+        </td>
+        <td class="px-3 py-3.5 align-top">
+          <div class="flex flex-wrap items-center gap-2">
+            <strong class="text-ink">{{ r.name }}</strong>
+            {% if r.flagged %}<span class="rounded-full bg-amber-soft px-2 py-0.5 text-[10px] font-semibold text-amber">Flagged</span>{% endif %}
+            {% if r.fit_verdict %}<span class="rounded-full px-2 py-0.5 text-[10px] font-semibold {% if r.fit_verdict == 'strong' %}bg-mint text-forest{% elif r.fit_verdict == 'moderate' %}bg-amber-soft text-amber{% else %}bg-paper text-muted{% endif %}">{{ r.fit_verdict }}</span>{% endif %}
+          </div>
+          {% if r.website %}<a href="{{ r.website }}" target="_blank" class="text-xs text-forest hover:underline">{{ r.domain or r.website }}</a>{% endif %}
+          {% if r.email_hook or r.summary %}<p class="mt-1 line-clamp-1 text-xs text-muted">{{ r.email_hook or r.summary }}</p>{% endif %}
+        </td>
+        <td class="px-3 py-3.5 align-top text-xs text-muted">
+          <div class="flex flex-wrap gap-1.5">
+            {% if r.emails_csv %}<span class="rounded bg-mint px-1.5 py-0.5 text-[10px] font-medium text-forest">Email</span>{% endif %}
+            {% if r.phones_csv or r.phone_e164 %}<span class="rounded bg-paper px-1.5 py-0.5 text-[10px] text-ink">Phone</span>{% endif %}
+            {% if r.forms_csv %}<span class="rounded bg-paper px-1.5 py-0.5 text-[10px] text-ink">Form</span>{% endif %}
+            {% for kw in (r.signals.keyword_hits or [])[:3] %}<span class="rounded bg-paper px-1.5 py-0.5 text-[10px] text-muted">{{ kw }}</span>{% endfor %}
+          </div>
+          {% if r.notes %}<div class="mt-1 italic text-ink">“{{ r.notes }}”</div>{% endif %}
+        </td>
+        <td class="px-3 py-3.5 align-top"><span class="rounded-full bg-paper px-2.5 py-1 text-[11px] font-medium text-ink">{{ r.stage }}</span></td>
+        <td class="px-3 py-3.5 text-right align-top">
+          <div class="flex justify-end gap-1.5">
+            <button type="button" onclick="openPeek({{ r.id }})" class="rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink hover:border-forest/40">Peek</button>
+            <a href="/review?campaign_id={{ campaign.id }}&lead_id={{ r.id }}" class="rounded-lg bg-ink px-2.5 py-1.5 text-xs font-semibold text-paper">Review</a>
+          </div>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="px-4 py-12 text-center text-muted">No leads match this filter.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
