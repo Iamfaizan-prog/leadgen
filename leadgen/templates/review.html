@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block content %}
+{% if not lead %}
+  <div class="rounded-2xl border border-dashed border-line bg-card p-12 text-center">
+    <h2 class="font-display text-3xl text-ink">Review queue is clear.</h2>
+    <p class="mt-2 text-sm text-muted">Discover and crawl more leads, or open Leads to review approved/contacted prospects.</p>
+    <a href="/leads?campaign_id={{ campaign.id }}" class="mt-4 inline-block rounded-xl bg-forest px-4 py-2.5 text-sm font-semibold text-paper">Open Leads</a>
+  </div>
+{% else %}
+<div class="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+  <div>
+    <div class="flex flex-wrap items-center gap-2 text-xs text-muted">
+      <span class="rounded-full bg-mint px-2.5 py-0.5 font-semibold text-forest">Score {{ lead.total_score }}/100</span>
+      <span class="rounded-full bg-paper px-2.5 py-0.5 font-medium text-ink">{{ lead.stage }}</span>
+      {% if lead.flagged %}<span class="rounded-full bg-amber-soft px-2.5 py-0.5 font-semibold text-amber">Flagged</span>{% endif %}
+    </div>
+    <h1 class="mt-2 font-display text-4xl leading-tight text-ink">{{ lead.name }}</h1>
+    <div class="mt-1 text-xs text-muted">
+      {% if lead.website %}<a href="{{ lead.website }}" target="_blank" class="font-medium text-forest hover:underline">{{ lead.website }}</a> · {% endif %}
+      {{ lead.address }}
+    </div>
+  </div>
+
+  <div class="flex flex-wrap items-center gap-2">
+    <form method="post" action="/leads/{{ lead.id }}/flag">
+      <input type="hidden" name="campaign_id" value="{{ campaign.id }}">
+      <input type="hidden" name="next_url" value="/review?campaign_id={{ campaign.id }}&lead_id={{ lead.id }}">
+      <button type="submit" id="btn-flag" class="rounded-xl border border-line px-3.5 py-2 text-xs font-semibold {% if lead.flagged %}bg-amber-soft text-amber{% else %}bg-card text-muted hover:text-amber{% endif %}">⚑ {% if lead.flagged %}Flagged{% else %}Flag (F){% endif %}</button>
+    </form>
+    <form method="post" action="/review/{{ lead.id }}/stage" class="flex gap-1.5">
+      <input type="hidden" name="campaign_id" value="{{ campaign.id }}">
+      <button name="stage" value="contacted" type="submit" class="rounded-xl border border-line bg-card px-3 py-2 text-xs font-medium text-ink hover:bg-mint/40">Sent / Contacted</button>
+      <button name="stage" value="replied" type="submit" class="rounded-xl border border-line bg-card px-3 py-2 text-xs font-medium text-ink hover:bg-mint/40">Replied</button>
+      <button name="stage" value="lost" id="btn-skip" type="submit" class="rounded-xl border border-line bg-card px-3 py-2 text-xs font-medium text-muted hover:bg-rose-soft hover:text-rose">Skip (S)</button>
+    </form>
+    {% if next_id %}<a id="btn-next" href="/review?campaign_id={{ campaign.id }}&lead_id={{ next_id }}" class="rounded-xl bg-ink px-4 py-2 text-xs font-semibold text-paper">Next →</a>{% endif %}
+  </div>
+</div>
+
