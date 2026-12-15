@@ -25,3 +25,29 @@
       </form>
     </div>
 
+    <div class="mt-4 space-y-4">
+      {% for b in bundles %}
+        <div class="rounded-xl border border-line bg-paper/50 p-3">
+          <div class="mb-2 flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-ink">Batch #{{ b.index }} · {{ b.count }} leads <span class="font-mono text-muted">({{ b.lead_ids | join(', ') }})</span></span>
+            <button type="button" onclick="copyText('bundle_{{ b.index }}', 'Batch #{{ b.index }} copied!')" class="rounded-lg bg-forest px-3 py-1.5 text-xs font-semibold text-paper hover:bg-forest-dark">Copy Prompt</button>
+          </div>
+          <textarea id="bundle_{{ b.index }}" rows="7" readonly class="w-full rounded-xl border border-line bg-white p-2.5 font-mono text-[11px] text-ink">{{ b.text }}</textarea>
+        </div>
+      {% else %}
+        <p class="py-6 text-center text-sm text-muted">No un-enriched crawled sites waiting. Run Discover + Crawl first, or select leads in the Leads tab.</p>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="rounded-2xl border border-line bg-card p-5 shadow-card">
+    <h3 class="font-display text-2xl text-ink">Paste Chatbot JSON Reply</h3>
+    <p class="mt-1 text-xs text-muted">Handles markdown <code>```json</code> fences, extra prose, and partial batches cleanly.</p>
+    <form method="post" action="/chatbot/import" class="mt-4 space-y-3">
+      <input type="hidden" name="campaign_id" value="{{ campaign.id }}">
+      <textarea name="raw_json" rows="20" required placeholder='Paste chatbot JSON output here...' class="w-full rounded-xl border border-line bg-white p-3 font-mono text-xs text-ink"></textarea>
+      <button type="submit" class="w-full rounded-xl bg-forest px-4 py-3 text-sm font-semibold text-paper hover:bg-forest-dark">Import &amp; Re-Score Leads</button>
+    </form>
+  </div>
+</div>
+{% endblock %}
