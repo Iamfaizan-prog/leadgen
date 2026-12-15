@@ -78,3 +78,46 @@
       {% endif %}
     </div>
 
+    <details class="rounded-2xl border border-line bg-card p-5 shadow-card">
+      <summary class="flex items-center justify-between font-display text-2xl text-ink">
+        <span>Extracted Site Signals &amp; Copy</span>
+        <span class="font-sans text-xs font-normal text-muted">Expand ▾</span>
+      </summary>
+      <div class="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+        {% for t in (signals.cms or []) + (signals.tools or []) %}<span class="rounded bg-paper px-2 py-0.5 text-muted">{{ t }}</span>{% endfor %}
+        {% if signals.has_client_portal %}<span class="rounded bg-mint px-2 py-0.5 font-medium text-forest">Client Portal</span>{% endif %}
+        {% if signals.has_careers_page %}<span class="rounded bg-mint px-2 py-0.5 font-medium text-forest">Careers</span>{% endif %}
+        {% if signals.pdf_count %}<span class="rounded bg-amber-soft px-2 py-0.5 font-medium text-amber">{{ signals.pdf_count }} PDFs</span>{% endif %}
+      </div>
+      <pre class="mt-3 max-h-60 overflow-auto rounded-xl border border-line bg-paper/60 p-3 font-mono text-[11px] leading-relaxed text-ink whitespace-pre-wrap">{{ distilled_text or "[No site copy extracted]" }}</pre>
+    </details>
+  </div>
+
+  <!-- Right Column: Draft & Collapsible Notes -->
+  <div class="space-y-4">
+    <div class="rounded-2xl border border-line bg-card p-5 shadow-card">
+      <h3 class="font-display text-2xl text-ink">Outreach Draft &amp; Approval</h3>
+      <form method="post" action="/review/{{ lead.id }}/approve" class="mt-3 space-y-3">
+        <input type="hidden" name="campaign_id" value="{{ campaign.id }}">
+        <textarea name="draft_text" rows="11" class="w-full rounded-xl border border-line bg-white p-3 text-sm leading-relaxed text-ink">{{ draft_text }}</textarea>
+        {% if claims %}
+          <div class="rounded-xl border border-amber/30 bg-amber-soft/50 p-3 text-xs">
+            <div class="mb-1.5 font-semibold text-amber">Verify claims (unchecked sentences are stripped):</div>
+            {% for cl in claims %}
+              <label class="flex items-start gap-2 py-0.5"><input type="checkbox" name="verified_claims" value="{{ cl }}" class="mt-0.5"><span>{{ cl }}</span></label>
+            {% endfor %}
+          </div>
+        {% endif %}
+        <button type="submit" class="w-full rounded-xl bg-forest px-4 py-3 text-sm font-semibold text-paper hover:bg-forest-dark">Approve Draft &amp; Move Next</button>
+      </form>
+      {% if draft and draft.final_text %}
+        <div class="mt-4 rounded-xl border border-forest/25 bg-mint/40 p-3">
+          <div class="mb-1 flex items-center justify-between text-[11px] font-semibold text-forest">
+            <span>Approved ({{ draft.approved_at }})</span>
+            <button type="button" onclick="copyText('final-approved-text', 'Approved email copied!')" class="underline">Copy Final Text</button>
+          </div>
+          <pre id="final-approved-text" class="whitespace-pre-wrap font-sans text-xs text-ink">{{ draft.final_text }}</pre>
+        </div>
+      {% endif %}
+    </div>
+
