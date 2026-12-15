@@ -37,3 +37,44 @@
   </div>
 </div>
 
+<div class="grid gap-6 lg:grid-cols-2">
+  <!-- Left Column: Evidence & Intelligence -->
+  <div class="space-y-4">
+    <div class="rounded-2xl border border-line bg-card p-5 shadow-card">
+      <div class="flex items-center justify-between">
+        <h3 class="font-display text-2xl text-ink">Reachable Contacts</h3>
+        {% if primary_email and draft and draft.final_text %}
+          <a href="mailto:{{ primary_email | urlencode }}?subject={{ (campaign.offer[:60] ~ ' — ' ~ lead.name) | urlencode }}&body={{ draft.final_text | urlencode }}" class="rounded-lg bg-forest px-3 py-1.5 text-xs font-semibold text-paper">Open Mail App</a>
+        {% endif %}
+      </div>
+      <div class="mt-3 space-y-1.5 text-xs">
+        {% for c in contacts %}
+          <div class="flex items-center justify-between gap-2 rounded-lg border border-line/70 bg-paper/40 px-3 py-2">
+            <div class="min-w-0 truncate"><span class="rounded bg-mint px-1.5 py-0.5 font-semibold text-forest">{{ c.kind }}</span> <span class="ml-1.5 text-ink">{{ c.value }}</span></div>
+            <button type="button" onclick="copyRaw('{{ c.value | replace("'", "\\'") }}', 'Copied {{ c.kind }}!')" class="shrink-0 font-semibold text-forest hover:underline">Copy</button>
+          </div>
+        {% else %}
+          <p class="text-muted">No contacts stored.</p>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="rounded-2xl border border-line bg-card p-5 shadow-card">
+      <h3 class="font-display text-2xl text-ink">AI Enrichment</h3>
+      {% if enrichment %}
+        <div class="mt-1 text-xs text-muted">{{ enrichment.provider }} / {{ enrichment.model }} · Fit: <strong class="text-forest">{{ enrichment.fit_verdict }}</strong></div>
+        <p class="mt-2 font-serif text-base leading-relaxed text-ink">{{ enrichment.summary }}</p>
+        {% if enrichment.pain_angles %}<ul class="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">{% for a in enrichment.pain_angles %}<li>{{ a }}</li>{% endfor %}</ul>{% endif %}
+        <div class="mt-3 flex items-start justify-between gap-2 rounded-xl bg-paper/60 p-3 text-xs">
+          <div><strong class="text-ink">Email hook:</strong> {{ enrichment.email_hook }}</div>
+          <button type="button" onclick="copyRaw('{{ enrichment.email_hook | replace("'", "\\'") }}', 'Copied hook!')" class="shrink-0 font-semibold text-forest">Copy</button>
+        </div>
+        <div class="mt-2 flex items-start justify-between gap-2 rounded-xl bg-paper/60 p-3 text-xs">
+          <div><strong class="text-ink">Call opener:</strong> {{ enrichment.call_opener }}</div>
+          <button type="button" onclick="copyRaw('{{ enrichment.call_opener | replace("'", "\\'") }}', 'Copied opener!')" class="shrink-0 font-semibold text-forest">Copy</button>
+        </div>
+      {% else %}
+        <p class="mt-2 text-xs text-muted">Not AI-enriched yet. Send to <a href="/chatbot?campaign_id={{ campaign.id }}&ids={{ lead.id }}" class="font-semibold text-forest underline">Chatbot Bridge</a>.</p>
+      {% endif %}
+    </div>
+
