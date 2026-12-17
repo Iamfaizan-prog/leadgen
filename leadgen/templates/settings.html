@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="mb-8">
+  <p class="text-xs font-medium text-forest">Configuration &amp; Health · {{ campaign.id }}</p>
+  <h1 class="mt-1 font-display text-5xl leading-[0.98] text-ink">Campaign settings.</h1>
+  <p class="mt-2 max-w-xl text-sm text-muted">Everything lives here cleanly so the Pipeline workspace stays uncluttered.</p>
+</div>
+
+<div class="grid gap-8 lg:grid-cols-[1fr_320px] lg:items-start">
+  <form method="post" action="/campaign/save" class="space-y-6">
+    <!-- 01 · Targeting -->
+    <div class="rounded-2xl border border-line bg-card p-6 shadow-card">
+      <p class="text-xs font-medium text-forest">01 · Niche &amp; Offer</p>
+      <div class="mt-4 grid gap-4 sm:grid-cols-3">
+        <label class="text-xs font-medium text-muted">Campaign ID <input name="campaign_id" value="{{ campaign.id }}" required class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+        <label class="text-xs font-medium text-muted">Niche <input name="niche" value="{{ campaign.niche }}" list="preset-list" required class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+        <datalist id="preset-list">{% for k in presets %}<option value="{{ k }}">{% endfor %}</datalist>
+        <label class="text-xs font-medium text-muted">Country <input name="country" value="{{ campaign.country.value }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+      </div>
+      <div class="mt-4 grid gap-4 sm:grid-cols-3">
+        <label class="sm:col-span-2 text-xs font-medium text-muted">Region <input name="region" value="{{ campaign.region }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+        <label class="text-xs font-medium text-muted">Radius (km) <input type="number" step="1" name="radius_km" value="{{ campaign.radius_km }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+      </div>
+      <label class="mt-4 block text-xs font-medium text-muted">Offer Pitch <textarea name="offer" rows="2" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink">{{ campaign.offer }}</textarea></label>
+      <label class="mt-4 block text-xs font-medium text-muted">Target Signals (comma-separated keywords matched during crawl &amp; scoring)
+        <input name="target_signals" value="{{ campaign.target_signals | join(', ') }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink">
+      </label>
+    </div>
+
+    <!-- 02 · Discovery Filters & Limits (Nested Collapsible) -->
+    <details class="rounded-2xl border border-line bg-card p-6 shadow-card" open>
+      <summary class="flex items-center justify-between">
+        <div>
+          <p class="text-xs font-medium text-forest">02 · Query Overrides, Exclusions &amp; Caps</p>
+          <p class="mt-0.5 text-xs text-muted">Custom multi-neighborhood queries, excluded domains/chains, and caps.</p>
+        </div>
+        <span class="text-xs text-muted">▾</span>
+      </summary>
+      <div class="mt-4 space-y-4 border-t border-line pt-4">
