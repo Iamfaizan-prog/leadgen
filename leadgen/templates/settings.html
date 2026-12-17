@@ -37,3 +37,39 @@
         <span class="text-xs text-muted">▾</span>
       </summary>
       <div class="mt-4 space-y-4 border-t border-line pt-4">
+        <label class="block text-xs font-medium text-muted">Custom Search Query (separate multiple queries with <code>;</code> for Google Maps)
+          <input name="google_query" value="{{ campaign.google_query }}" placeholder="accounting firm West Loop Chicago; bookkeeper Lincoln Park Chicago" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink">
+        </label>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <label class="text-xs font-medium text-muted">Exclude Domains (comma-separated) <input name="exclude_domains" value="{{ campaign.exclude_domains | join(', ') }}" placeholder="hrblock.com, yelp.com" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+          <label class="text-xs font-medium text-muted">Exclude Name Keywords <input name="exclude_name_keywords" value="{{ campaign.exclude_name_keywords | join(', ') }}" placeholder="franchise, staffing" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+        </div>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <label class="text-xs font-medium text-muted">Max Businesses / Discovery <input type="number" name="max_businesses" value="{{ campaign.max_businesses }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+          <label class="text-xs font-medium text-muted">Max AI Calls / Run <input type="number" name="max_ai_calls" value="{{ campaign.max_ai_calls }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+        </div>
+      </div>
+    </details>
+
+    <!-- 03 · Sender & Compliance -->
+    <details class="rounded-2xl border border-line bg-card p-6 shadow-card">
+      <summary class="flex items-center justify-between">
+        <div>
+          <p class="text-xs font-medium text-forest">03 · Sender Identity &amp; Footer</p>
+          <p class="mt-0.5 text-xs text-muted">Appended automatically when approving outreach drafts.</p>
+        </div>
+        <span class="text-xs text-muted">▾</span>
+      </summary>
+      <div class="mt-4 grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
+        <label class="text-xs font-medium text-muted">Sender Name <input name="sender_name" value="{{ campaign.sender.name }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+        <label class="text-xs font-medium text-muted">Sender Business <input name="sender_business" value="{{ campaign.sender.business }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+        <label class="text-xs font-medium text-muted">Sender Email <input name="sender_email" value="{{ campaign.sender.email }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+        <label class="text-xs font-medium text-muted">Postal Address (required for approval) <input name="sender_postal" value="{{ campaign.sender.postal_address }}" class="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2 text-sm text-ink"></label>
+      </div>
+    </details>
+
+    <div>
+      <button type="submit" class="rounded-xl bg-forest px-6 py-3 text-sm font-semibold text-paper hover:bg-forest-dark">Save Settings</button>
+    </div>
+  </form>
+
