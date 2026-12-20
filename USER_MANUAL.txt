@@ -1,0 +1,115 @@
+================================================================================
+LEADGEN — USER OPERATIONS MANUAL (DAY-TO-DAY PLAYBOOK)
+================================================================================
+
+This is the step-by-step guide to actually running Leadgen to find prospects,
+verify them, enrich them (with Groq OR any free web chatbot), approve outreach,
+and export clean lists.
+
+IMPORTANT: Leadgen NEVER sends emails automatically. You review, approve, and
+send or export the leads yourself.
+
+--------------------------------------------------------------------------------
+1. STARTING & STOPPING THE APP
+--------------------------------------------------------------------------------
+Open your terminal in the leadgen2 folder and run:
+
+  ../.venv/bin/python -m leadgen ui
+
+(If your virtualenv is inside this folder, use: .venv/bin/python -m leadgen ui)
+
+Then open your browser to:
+  http://127.0.0.1:8000
+
+- Use the Sun / Moon icon in the top-right corner to switch Light / Dark mode.
+- To stop the app: press Ctrl + C in the terminal.
+- Closing your browser tab does NOT kill a running crawl/discovery job; it runs
+  safely in the background and saves progress to SQLite.
+
+--------------------------------------------------------------------------------
+2. SETTING UP A NEW CAMPAIGN (OR CHANGING CITY / NICHE)
+--------------------------------------------------------------------------------
+Method A — Create a brand-new campaign (10 seconds):
+  1. Click the "+" button next to the campaign dropdown in the top header.
+  2. Fill in:
+       - Campaign ID : unique name, e.g. "austin_hvac_01"
+       - Niche       : pick a preset (accounting, dental, legal, home_services,
+                       aesthetic_clinic, real_estate) or type any niche name.
+       - Country     : US, UK, AU, or other.
+       - Region      : e.g. "Austin, Texas, United States".
+       - Offer       : 1-2 sentences describing what you are pitching.
+  3. Click "Create".
+
+Method B — Edit an existing campaign (Settings tab):
+  1. Click "Settings" in the top nav bar.
+  2. Under "01 · Niche & Offer", edit Region, Radius (km), Offer Pitch, or
+     Target Signals (comma-separated words you look for on a prospect's site,
+     e.g. "QuickBooks, Xero, client portal, PDF, hiring").
+  3. Under "02 · Query Overrides, Exclusions & Caps":
+       - Custom Search Query:
+         PRO TIP FOR GOOGLE MAPS: A single broad city search stops around
+         60-120 results. To pull huge fresh lists, split neighborhoods/suburbs
+         with a semicolon (;):
+           "CPA firm West Loop Chicago; bookkeeper Lincoln Park Chicago; tax accountant Oak Brook IL"
+       - Exclude Domains / Exclude Name Keywords:
+         Add franchises or directories you want skipped automatically.
+  4. Under "03 · Sender Identity & Footer":
+       - Fill in Sender Name, Business, Email, and Postal Address.
+       - NOTE: "Approve Draft" refuses approval until Postal Address is filled
+         (required for CAN-SPAM / PECR legal compliance).
+  5. Click "Save Settings".
+  6. BONUS: If you only changed Target Signals, click "Re-score Stored Leads" on
+     the right rail of Settings. It re-scores all already-crawled websites in
+     <1 second without hitting the internet again!
+
+--------------------------------------------------------------------------------
+3. STEP 1 — BRINGING IN LEADS (PIPELINE TAB -> 01 · SOURCE)
+--------------------------------------------------------------------------------
+Go to the "Pipeline" tab. Under "01 · Source", pick one of the 3 source tabs:
+
+  [Web / Maps Search]
+    - Google Maps (Playwright): Best quality for local businesses. Free, no API
+      key. Pulls Name, Website, Phone, Address and skips closed businesses.
+    - Web Search (ddgs): Free multi-engine search. Only returns businesses that
+      have active live websites today.
+    - OpenStreetMap (osm): Free fallback (good in UK/EU, sparse/old in US).
+    - Google Places API (google): Off by default; paid Google billing required.
+    Click "Discover Only" (to inspect counts first) or "Run Full Pipeline" (to
+    discover + crawl + score automatically).
+
+  [CSV Upload]
+    - Upload any CSV from Google Maps scrapers, Apollo, LinkedIn, or local
+      directories. Columns are mapped automatically. Even phone-only or
+      email-only rows are kept.
+
+  [Quick Paste]
+    - Paste bare domains (one per line, e.g. "acmecpa.com") or CSV lines
+      ("Acme CPA, acmecpa.com, +13125550100, hi@acmecpa.com") and click
+      "Add to Campaign".
+
+--------------------------------------------------------------------------------
+4. STEP 2 — CRAWLING & BASE SCORING (PIPELINE TAB -> 02 · PROCESS)
+--------------------------------------------------------------------------------
+Click "Run Crawl" in "02 · Process".
+What happens automatically:
+  - Visits up to 3 pages per business (homepage + contact/about/services) in
+    parallel (25 sites at a time, polite delay per domain).
+  - Extracts emails, phones, contact forms, social links, CMS (WordPress, Wix,
+    Webflow, etc.), tools (Calendly, HubSpot, Stripe, etc.), client portals,
+    careers/hiring pages, PDF counts, and clean site text.
+  - Contact Gate: Any business with NO email, NO phone, and NO contact form is
+    marked "excluded". Everything else gets an instant Base Score (0–100).
+  - JS Fallback: If Playwright rendering is enabled in config/settings.yaml,
+    blank React/JS-shell sites are automatically rendered locally.
+
+Reading "03 · Diagnostics" (Run History):
+  - While a step is running, the page auto-refreshes every 3 seconds.
+  - Common crawl outcome codes:
+      ok                 -> Page read and signals extracted.
+      no_website         -> Phone-only listing (still kept for cold calling).
+      403 / timeout      -> Website blocked crawlers or timed out; skip or open
+                            manually in your browser.
+      redirected_offsite -> Domain redirected to a different domain/parked page.
+  - If you fixed a setting or enabled Playwright, tick "Retry previously failed
+    URLs" and click "Run Crawl" to re-try only the failed/blocked ones.
+
