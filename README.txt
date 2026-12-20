@@ -81,3 +81,86 @@ Stage 4 — Review, Flag, Export, & Track
       * Channel CSVs (Cold Email, Cold Call, Contact Form)
       * Printable A4 PDF/Call Sheet (/print)
 
+--------------------------------------------------------------------------------
+3. HOW TO CHANGE LOCATION, NICHE, CAMPAIGN, OR TARGETING
+--------------------------------------------------------------------------------
+Option A — In the Web UI (Easiest)
+  - Click the "+" button next to the campaign dropdown in the top header to
+    create a brand-new campaign (ID, Niche, Country, Region, Offer).
+  - Open the "Settings" tab to edit:
+      * Region & Radius (km)
+      * Niche & Offer Pitch
+      * Target Signals (comma-separated keywords matched against crawled copy)
+      * Custom Search Query:
+          For Google Maps (gmaps), separate multiple neighborhood/suburb
+          queries with a semicolon (;) to pull 100+ fresh leads:
+          Example: "accounting firm West Loop Chicago; bookkeeper Lincoln Park Chicago; CPA Oak Brook IL"
+      * Exclude Domains / Exclude Name Keywords
+      * Max Businesses / Max AI Calls
+      * Sender Name, Business, Email, Postal Address (required before approval)
+  - After changing Target Signals, click "Re-score Stored Leads" on Settings
+    to re-evaluate all already-crawled site copy instantly (zero network).
+
+Option B — By YAML File (config/campaign_<id>.yaml)
+  Copy config/campaign_example.yaml to config/campaign_my_target.yaml:
+    id: austin_hvac_01
+    niche: home_services
+    region: "Austin, Texas, United States"
+    radius_km: 20
+    country: US
+    offer: "Automated dispatch scheduling and quote follow-up"
+    target_signals: ["dispatch", "emergency", "financing", "estimate", "hiring"]
+    google_query: "HVAC contractor Austin TX; air conditioning repair Round Rock TX"
+    exclude_domains: ["yelp.com", "angi.com"]
+    exclude_name_keywords: ["franchise"]
+    max_businesses: 150
+    max_ai_calls: 100
+    sender:
+      name: "Your Name"
+      business: "Your Business"
+      email: "you@yourdomain.com"
+      postal_address: "123 Congress Ave, Austin, TX 78701"
+
+  Starter niche presets live in config/presets.yaml (accounting, legal, dental,
+  aesthetic_clinic, home_services, real_estate). You can also type any custom
+  niche name directly in a campaign.
+
+--------------------------------------------------------------------------------
+4. CLI COMMAND REFERENCE
+--------------------------------------------------------------------------------
+  python -m leadgen doctor
+  python -m leadgen ui --port 8000
+  python -m leadgen discover <campaign_id> --provider gmaps
+  python -m leadgen discover <campaign_id> --provider ddg
+  python -m leadgen discover <campaign_id> --provider csv --csv path/to/file.csv
+  python -m leadgen crawl <campaign_id> [--retry-failed]
+  python -m leadgen enrich <campaign_id> [--offline] [--limit 100]
+  python -m leadgen run <campaign_id> --provider gmaps [--offline]
+  python -m leadgen export-prompts <campaign_id> --limit 30 --batch-size 10
+  python -m leadgen import-ai <campaign_id> reply.txt
+  python -m leadgen export <campaign_id> --format json --stage active
+  python -m leadgen export <campaign_id> --format md --stage active
+  python -m leadgen export <campaign_id> --format csv --channel email
+
+--------------------------------------------------------------------------------
+5. TROUBLESHOOTING
+--------------------------------------------------------------------------------
+- ModuleNotFoundError (pydantic / leadgen):
+  You ran system python3 instead of the virtualenv. Activate .venv / ../.venv
+  or run: ../.venv/bin/python -m leadgen ui
+
+- gmaps says Playwright browser binary missing:
+  gmaps tries Playwright Chromium -> ~/.cache/ms-playwright -> system Chrome
+  (/usr/bin/google-chrome, /usr/bin/chromium). If none exist, run:
+  playwright install chromium
+
+- Google Maps shows cookie consent or gets fewer results:
+  Split your region using semicolons in "Custom Search Query" (e.g., 3-5
+  neighborhoods/suburbs). To watch the browser visually, set
+  crawl.gmaps_headless: false in config/settings.yaml.
+
+- Reset HTTP or AI cache without losing leads:
+  Settings tab -> Clear HTTP / Clear AI.
+
+- Full database reset (destroys all leads):
+  rm -f data/leads.db data/leads.db-wal data/leads.db-shm
