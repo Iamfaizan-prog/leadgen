@@ -1,4 +1,4 @@
-user_agent: "bedrockdevops@gmail.com"
+user_agent: "youremail@gmail.com"
 
 crawl:
   concurrency: 25
