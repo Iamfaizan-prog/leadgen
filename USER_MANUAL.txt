@@ -113,3 +113,120 @@ Reading "03 · Diagnostics" (Run History):
   - If you fixed a setting or enabled Playwright, tick "Retry previously failed
     URLs" and click "Run Crawl" to re-try only the failed/blocked ones.
 
+--------------------------------------------------------------------------------
+5. STEP 3 — AI ENRICHMENT (GROQ API OR FREE CHATBOT BRIDGE)
+--------------------------------------------------------------------------------
+You have two ways to enrich leads—both produce the exact same result:
+
+Option A — Automated via Groq API (when GROQ_API_KEY is set in .env):
+  - On "Pipeline" -> "02 · Process", click "Run Groq Enrich".
+  - If Groq hits a rate limit or key error, your leads are NEVER wiped—they keep
+    their Base Score and move to the Chatbot Bridge queue.
+
+Option B — Free & Offline via Chatbot Bridge (when API is off or capped):
+  1. Click "Chatbot Bridge" in the top nav bar.
+  2. Pick "Batch size" (10–15 works best for ChatGPT / Claude / Gemini /
+     DeepSeek web chat) and click "Refresh".
+     (By default, only live crawled websites with real extracted text are
+     included so you never waste prompt space on dead/no-site listings.)
+  3. Click "Copy Prompt" on Batch #1.
+  4. Paste it into ChatGPT, Claude, Gemini, or DeepSeek in your browser.
+  5. Copy the chatbot's entire JSON reply, paste it into "Paste Chatbot JSON
+     Reply" on the right side of Chatbot Bridge, and click
+     "Import & Re-Score Leads".
+  6. Repeat for Batch #2, #3, etc.
+  - Each enriched lead gets: fit_verdict (strong/moderate/weak), summary,
+    pain_angles, email_hook, call_opener, outreach_draft, and an updated
+    Total Score (60% Base + 40% AI Fit).
+
+--------------------------------------------------------------------------------
+6. STEP 4 — BROWSING, PEEKING, FLAGGING & EXPORTING (LEADS TAB)
+--------------------------------------------------------------------------------
+Open the "Leads" tab:
+  - Search (shortcut "/"): Searches business name, domain, address, tags, notes.
+  - Filter by Stage:
+      active    -> All reachable leads (hides excluded).
+      crawled   -> Crawled & base-scored, not yet AI-enriched.
+      enriched  -> AI-enriched, ready for review.
+      approved  -> Draft approved with postal footer & SHA-256 hash.
+      exported  -> Approved leads that were exported.
+      contacted -> Leads you marked as sent/contacted.
+      replied   -> Leads that replied.
+  - Quick checkboxes:
+      "Flagged"          -> Only leads you starred/flagged.
+      "Follow-up due"    -> Contacted leads untouched for 3+ days!
+  - Click "Filters ▾" for Channel (email/phone/form), Crawl status, Min score.
+
+Quick Peek (without losing your place):
+  - Click "Peek" on any row to slide open a right-hand drawer showing contacts
+    (with 1-click Copy), AI hook, signals, and extracted site copy.
+
+Bulk Actions (select checkboxes on the left of rows):
+  - A dark action bar appears at the bottom:
+      Export JSON | Export .md | Print | Chatbot Bridge | Flag | Delete
+
+Universal Export Menu ("Export / Print ▾" button at top right):
+  - All Leads — JSON (Full Data) : Complete dataset (contacts, signals, full
+    extracted site copy, AI analysis, notes). Upload straight to any AI!
+  - AI Dossier — Markdown (.md)  : Clean readable dossier for ChatGPT/Claude/
+    NotebookLM or human reading.
+  - Master Spreadsheet (.csv)    : Every column in one CSV.
+  - Cold Email Sheet (.csv)      : Ready for email outreach / sequencers.
+  - Cold Call Sheet (.csv)       : Phone + address + call_opener + summary.
+  - Contact Form Queue (.csv)    : Direct contact form URLs + draft text.
+  - Print / Save as PDF Sheet    : Opens clean A4 printable dossier (Ctrl+P).
+
+--------------------------------------------------------------------------------
+7. STEP 5 — HUMAN REVIEW, APPROVAL & SENDING (REVIEW TAB)
+--------------------------------------------------------------------------------
+Open the "Review" tab to work through your top leads one by one:
+  1. Check "Reachable Contacts" on the top left (click "Copy" next to any
+     email/phone).
+  2. Read the "AI Enrichment" summary, pain angles, email hook, and call opener.
+     Expand "Extracted Site Signals & Copy" if you want to double-check the raw
+     site text yourself.
+  3. Edit the draft in "Outreach Draft & Approval" on the right.
+     - WARNING: Any sentence containing numbers/percentages/guarantees (e.g.
+       "save 10 hours", "20 clients") will show a verification checkbox below the
+       box. Unchecked claim sentences are automatically stripped on approval so
+       you never accidentally send an unverified claim.
+  4. Click "Approve Draft & Move Next".
+     - Appends your sender footer + postal address, saves a SHA-256 approval
+       hash, and advances to the next lead.
+     - Or use the "Open Mail App" (mailto:) / "Copy Final Text" buttons to send
+       it manually from your email client, then click "Sent / Contacted".
+  5. Track replies & follow-ups:
+     - Expand "Personal Tags, Notes & Reply Outcome" to tag ("Hot lead",
+       "Has portal", "Call first", "Follow up") and save notes or objections.
+     - Use top buttons: "Sent / Contacted", "Replied", "Skip (S)", "Next ->".
+
+Keyboard shortcuts on Review:
+  F          -> Flag / unflag this lead
+  S          -> Skip (mark lost) and advance
+  RightArrow -> Move to next lead
+  /          -> Focus search box (on Leads tab)
+
+--------------------------------------------------------------------------------
+8. SUGGESTED DAILY WORKFLOW (20 MINUTES / DAY)
+--------------------------------------------------------------------------------
+1. Pick or create one target campaign -> run "gmaps" or "ddg" discovery ->
+   "Run Crawl" (get 50–150 live sites scored).
+2. Enrich top leads via "Run Groq Enrich" or "Chatbot Bridge" (2–3 batches).
+3. Filter Leads by Stage=enriched (or Min score >= 65) and Flag the best 10–15.
+4. Work through Review:
+     - Email targets: approve, copy/mailto, send, click "Sent / Contacted".
+     - Phone-only targets: export "Cold Call Sheet (.csv)" or "Print / Save as
+       PDF Sheet" and dial using the call_opener.
+     - Form-only targets: export "Contact Form Queue (.csv)" and submit.
+5. Every 3 days: tick "Follow-up due" on the Leads tab to catch anyone who
+   hasn't replied yet.
+
+--------------------------------------------------------------------------------
+9. QUICK TERMINAL CHEAT SHEET
+--------------------------------------------------------------------------------
+  Start Web UI:        ../.venv/bin/python -m leadgen ui
+  Health check:        ../.venv/bin/python -m leadgen doctor
+  Run tests:           ../.venv/bin/python -m pytest -q
+  Retry failed crawls: ../.venv/bin/python -m leadgen crawl <id> --retry-failed
+  Export all JSON:     ../.venv/bin/python -m leadgen export <id> --format json
+  Export AI Markdown:  ../.venv/bin/python -m leadgen export <id> --format md
