@@ -1,0 +1,83 @@
+================================================================================
+AGENTS.TXT — ARCHITECTURE, INVARIANTS & DEVELOPER RULES FOR LEADGEN
+================================================================================
+
+Read this entire file before modifying any code in leadgen/.
+
+--------------------------------------------------------------------------------
+1. ENGINEERING PHILOSOPHY (NON-NEGOTIABLE)
+--------------------------------------------------------------------------------
+- Optimize for leverage, debuggability, speed-to-truth, and zero ops tax.
+- NO over-engineering: do NOT add Celery, Redis, Postgres, Docker, LangChain,
+  NPM/Vite/React build pipelines, or multi-service abstractions unless scale
+  physically breaks SQLite WAL on a single node (>5M rows or multi-machine
+  concurrent writers).
+- Boring proven primitives only: typed Pydantic models, plain SQLite with
+  explicit SQL migrations, httpx (sync discovery + async crawl/LLM),
+  BeautifulSoup4, FastAPI + Jinja2 + Tailwind CDN.
+
+--------------------------------------------------------------------------------
+2. REPOSITORY MAP
+--------------------------------------------------------------------------------
+  config/
+    settings.yaml         Runtime config: UA, crawl concurrency/timeouts, AI
+                          provider order (groq first), outreach banned phrases.
+    presets.yaml          Clean starter niche defaults (OSM tags, Google types,
+                          default_signals). Do NOT pollute with office=company.
+    campaign_*.yaml       Per-campaign configs synced with DB campaigns table.
+
+  leadgen/
+    models.py             Pydantic schemas & enums (Campaign, Settings,
+                          LeadInput, SiteSignals, EnrichmentItem, LeadStage).
+    config.py             YAML/.env loaders, path constants, UA placeholder check.
+    migrations/
+      001_init.sql        Core schema: campaigns, pipeline_runs, leads,
+                          contacts, site_signals, enrichments, drafts, api_quota.
+      002_notes_flags.sql Adds leads.flagged, leads.tags_json, leads.notes.
+      003_followup_and_audit.sql Adds leads.contacted_at, leads.outcome_note.
+    db.py                 All SQLite connections (WAL + busy_timeout=5000),
+                          PRAGMA user_version migrations, split cache.db,
+                          batched writes, indexed pagination, rescore helpers.
+    discover.py           Providers: discover_ddg (ddgs metasearch + HTML),
+                          discover_gmaps (Playwright + system Chrome fallback),
+                          discover_csv, discover_osm, discover_google_places.
+                          Includes DEFAULT_EXCLUDED_DOMAINS / keywords + dedupe.
+    playwright_fallback.py Shared launch_chromium() + render_page_sync() for
+                          js_shell pages only. Never used to bypass 403/robots.
+    crawler.py            Async single-pass crawler (AsyncCrawler) + DOM parser
+                          (parse_single_page) extracting contacts, tech stack,
+                          portals, careers, PDFs, keyword_hits, and PII-scrubbed
+                          distilled_text.
+    score.py              Two-stage deterministic scoring:
+                          compute_base_score() (post-crawl, zero AI)
+                          compute_total_score() (60% base + 40% AI fit).
+    enrich.py             Async Groq-first LLM client + OpenAI-compatible
+                          fallbacks, 1 JSON-repair retry, AI cache, AND the
+                          Chatbot Bridge (build_prompt_bundles + tolerant
+                          parse_chatbot_output + apply_manual_chatbot_import).
+    outreach.py           Footer, banned phrases, CLAIM_RE claim stripping,
+                          SHA-256 approval prep, rule-based fallback_draft, and
+                          universal exports (JSON, Markdown, CSV by channel).
+    pipeline.py           Step orchestration + pipeline_runs diagnostics logging.
+    cli.py                CLI entrypoints (doctor, ui, discover, crawl, enrich,
+                          run, export-prompts, import-ai, export).
+    web.py                FastAPI routes using _db_pair() context manager so
+                          every request closes both SQLite connections cleanly.
+    templates/            Cadence-inspired paper/forest light+dark templates:
+                          base.html, run.html, leads.html, chatbot.html,
+                          review.html, settings.html, print.html.
+
+  tests/                  100% offline pytest suite (MockTransport + tmp_path).
+
+--------------------------------------------------------------------------------
+3. HARD ARCHITECTURAL INVARIANTS (DO NOT BREAK)
+--------------------------------------------------------------------------------
+1. Split Storage Discipline:
+   - Operational rows live in data/leads.db.
+   - Cold zlib-compressed HTTP responses and AI JSON cache live in data/cache.db.
+   - NEVER store raw HTML or API daily quota counters inside leads.db's cache;
+     Google Places quota lives in leads.db:api_quota so clearing cache never
+     resets billing caps.
+   - Every DB change MUST be a new numbered migration in leadgen/migrations/
+     (004_name.sql, etc.) using PRAGMA user_version.
+
