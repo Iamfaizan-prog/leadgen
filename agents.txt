@@ -81,3 +81,79 @@ Read this entire file before modifying any code in leadgen/.
    - Every DB change MUST be a new numbered migration in leadgen/migrations/
      (004_name.sql, etc.) using PRAGMA user_version.
 
+2. Never Wipe Scores on AI Failure:
+   - Crawl computes base_score and sets total_score = base_score immediately.
+   - If Groq/LLM fails, rate-limits, or runs --offline, leads keep base_score,
+     receive rule-based fallback drafts, and get ai_status='needs_manual' so
+     they appear in Chatbot Bridge.
+
+3. Contact & PII Safety:
+   - No-contact leads (no email, phone, or form) are marked stage='excluded'
+     and never enter enrichment.
+   - Any text sent to LLM APIs or Chatbot Bridge MUST pass through scrub_pii()
+     so personal emails/phones are not leaked into prompts.
+   - Human-edited or approved drafts (edited=1 or approved_at != '') MUST NEVER
+     be overwritten by automated enrich or Chatbot Bridge imports.
+
+4. Crawler & Extraction Hygiene:
+   - Parse each fetched HTML page ONCE in parse_single_page().
+   - Keep PHONE_RE strict (no cross-newline matching, reject YYYYMMDD dates,
+     reject repeated digits, reject >11-digit non-'+' strings to avoid ZIP+phone
+     concatenation).
+   - Keep JUNK_DOMAINS / JUNK_LOCALPARTS / SOCIAL_IGNORE_MARKERS filtering so
+     SaaS vendor emails (countingworks, wix, squarespace) and social share links
+     (sharer.php, intent/tweet) never pollute contacts.
+   - Match target_signals against full raw_visible text BEFORE truncating
+     distilled_text to 2,200 chars.
+   - Explicit 200 OK robots.txt Disallow rules MUST be honoured. Missing/broken
+     /robots.txt (404/403/5xx/timeout) degrades to allow so valid SMB sites are
+     not silently dropped; dead sites still fail cleanly on homepage fetch.
+
+5. Connection & Subprocess Hygiene:
+   - Every FastAPI route in web.py MUST acquire and close connections via
+     `with _db_pair() as (conn, cache_conn):`.
+   - Long-running pipeline jobs triggered from UI run as detached subprocesses
+     (`_spawn_step`) logging to pipeline_runs; never block ASGI worker threads.
+
+--------------------------------------------------------------------------------
+4. EXTENSION RECIPES (WHERE TO EDIT)
+--------------------------------------------------------------------------------
+- Add a DB column or table:
+  Create leadgen/migrations/004_<desc>.sql, update db.py query helpers and
+  tests. Never rely on ad-hoc runtime ALTER TABLE in Python code.
+
+- Add a Discovery Provider:
+  1. Implement `discover_<name>(campaign, settings, presets, ...)` -> list[LeadInput]
+     in leadgen/discover.py. Filter with `is_excluded_lead(item, campaign)`.
+  2. Wire into pipeline.py:run_discover(), cli.py --provider choices, and
+     templates/run.html provider <select>.
+  3. Add offline MockTransport test in tests/test_free_providers.py.
+
+- Add a Website Signal Detector:
+  1. Add field to SiteSignals in leadgen/models.py.
+  2. Extract inside parse_single_page() in leadgen/crawler.py (single pass).
+  3. Optionally factor into score.py:compute_base_score() and expose in
+     outreach.py exports + templates/leads.html / review.html.
+
+- Change AI Providers or Prompt Schema:
+  1. Edit OPENAI_COMPAT_ENDPOINTS or _call_provider() in leadgen/enrich.py.
+  2. Keep EnrichmentItem in models.py backwards-compatible with tolerant
+     aliases in parse_chatbot_output().
+
+- Modify the Web UI:
+  1. Keep routes thin in leadgen/web.py (SQL/business logic belongs in db.py,
+     outreach.py, or pipeline.py).
+  2. Preserve the Cadence design tokens (--paper, --card, --ink, --forest,
+     --mint, --amber, --rose) and light/dark mode support in base.html.
+  3. Keep Leads pagination strictly SQL LIMIT/OFFSET; never load all rows into
+     memory for rendering.
+
+--------------------------------------------------------------------------------
+5. VERIFICATION CONTRACT BEFORE ANY COMMIT
+--------------------------------------------------------------------------------
+1. Every test in tests/ MUST remain 100% offline (httpx.MockTransport,
+   monkeypatch, tmp_path SQLite). Never make real HTTP or LLM calls in pytest.
+2. Run the full test suite:
+   python -m pytest -q
+3. Verify CLI health & schema:
+   python -m leadgen doctor
